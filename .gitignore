@@ -10,7 +10,7 @@ pack/*
 # !Resources/Hiyori
 
 
-# GGML stuff
+# Local binary assets
 *.bin
 *.gguf
 *.wav

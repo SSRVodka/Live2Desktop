@@ -35,6 +35,23 @@ int main() {
     CHECK(q.played(0).value() > 0.4 && q.played(160) == 0 && !q.played(320));
     q.reset();
     CHECK(!q.played(0) && q.available() == 640);
+    // Simulate a speaker clock 30 ms behind the producer, advancing 1 ms per tick.
+    PlaybackBuffer delayed(mono);
+    int underruns = 0, errors = 0;
+    for (int tick = 0; tick < 130; ++tick) {
+        if (tick < 100 && tick % 10 == 0) {
+            CHECK(delayed.append(tick % 20 ? std::string(320, 0) : raw.substr(0, 320)));
+            delayed.sent(320);
+        }
+        if (tick < 30)
+            continue;
+        auto amplitude = delayed.played((tick - 30) * 16);
+        if (!amplitude)
+            ++underruns;
+        else if ((*amplitude > 0.4f) != ((tick - 30) % 20 < 10))
+            ++errors;
+    }
+    CHECK(!underruns && !errors && !delayed.played(1600));
     auto bad = wave;
     bad[20] = 7;
     for (auto& data : {bad, wave.substr(0, wave.size() - 1), std::string("bad")}) {

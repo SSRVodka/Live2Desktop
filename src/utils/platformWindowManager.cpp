@@ -8,6 +8,7 @@
 #include <QRegularExpression>
 #include <QScreen>
 #include <QSettings>
+#include <utility>
 #include <QWidget>
 namespace {
 constexpr auto role = "Live2Desktop Avatar";
@@ -45,12 +46,16 @@ void PlatformWindowManager::attach(QWidget* window) {
         directory = qEnvironmentVariable("XDG_RUNTIME_DIR") + "/hypr/" + signature + "/";
     widget->setWindowTitle(role);
     widget->setWindowFlags(normal(isHyprland()));
-    QSettings settings(org, appName);
+    QSettings settings(QSettings::defaultFormat(), QSettings::UserScope, org, appName);
     if (!isHyprland()) {
         auto bytes = settings.value("avatar/geometry").toByteArray();
-        if (!bytes.isEmpty() && !widget->restoreGeometry(bytes))
-            widget->setGeometry(
-                visible(widget->geometry(), QGuiApplication::primaryScreen()->availableGeometry()));
+        if (!bytes.isEmpty()) {
+            const bool restored = widget->restoreGeometry(bytes);
+            auto* screen = restored ? QGuiApplication::screenAt(widget->geometry().center()) : nullptr;
+            if (!screen)
+                screen = QGuiApplication::primaryScreen();
+            widget->setGeometry(visible(widget->geometry(), screen->availableGeometry()));
+        }
         return;
     }
     delay.setSingleShot(true);
@@ -91,14 +96,15 @@ void PlatformWindowManager::beforeClose(std::function<void()> callback) {
     closing = std::move(callback);
     QTimer::singleShot(400, this, [this] {
         if (closing)
-            closing();
+            std::exchange(closing, {})();
     });
     save();
 }
 void PlatformWindowManager::save() {
     if (!isHyprland()) {
         if (!editing)
-            QSettings(org, appName).setValue("avatar/geometry", widget->saveGeometry());
+            QSettings(QSettings::defaultFormat(), QSettings::UserScope, org, appName)
+                .setValue("avatar/geometry", widget->saveGeometry());
     } else if (!restoring) {
         dirty = true;
         schedule(0);
@@ -152,7 +158,7 @@ void PlatformWindowManager::request(const QByteArray& bytes, std::function<void(
 void PlatformWindowManager::finish(bool retry) {
     busy = false;
     if (closing) {
-        closing();
+        std::exchange(closing, {})();
         return;
     }
     if (retry && ++attempts <= 8) {
@@ -202,7 +208,7 @@ void PlatformWindowManager::reconcile(QJsonObject window, QByteArray monitors) {
         return;
     }
     QRect actual(at[0].toInt(), at[1].toInt(), size[0].toInt(), size[1].toInt());
-    QSettings settings(org, appName);
+    QSettings settings(QSettings::defaultFormat(), QSettings::UserScope, org, appName);
     settings.beginGroup("avatar/hyprland");
     const auto output = settings.value("output").toString();
     auto saved = settings.value("rect").toRect();

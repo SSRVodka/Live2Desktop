@@ -119,6 +119,8 @@ ia_status ia_delta(ia_session* s, uint64_t id, uint64_t seq, const char* p, size
         if (!id || id != s->current)
             return IA_STALE;
         auto flow = s->session.receive(id, {Modality::Text, std::string(p, n), seq}, committed);
+        if (flow == Flow::Full)
+            return IA_BUSY;
         return flow == Flow::Accepted ? IA_OK : flow == Flow::Duplicate ? IA_STALE : IA_ERROR;
     });
 }

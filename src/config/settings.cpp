@@ -22,6 +22,7 @@ QString read() {
     return QString::fromUtf8(f.readAll());
 }
 ModuleConfig load(QString& warning) {
+    warning.clear();
     try {
         auto settings = ModuleConfig::parse(read().toStdString());
         for (auto& error : settings.resolveCredentials())
@@ -31,6 +32,14 @@ ModuleConfig load(QString& warning) {
         warning = QString::fromUtf8(e.what());
         return {};
     }
+}
+void save(const QString& text) {
+    const auto bytes = text.toUtf8();
+    ModuleConfig::parse(bytes.toStdString());
+    QSaveFile file(path());
+    if (!QDir().mkpath(QFileInfo(path()).absolutePath()) || !file.open(QIODevice::WriteOnly) ||
+        file.write(bytes) != bytes.size() || !file.commit())
+        throw std::runtime_error("Cannot save settings.json");
 }
 void edit(QWidget* owner) {
     QDialog dialog(owner);
@@ -54,17 +63,10 @@ void edit(QWidget* owner) {
             dialog.accept();
             return;
         }
-        const auto bytes = editor.toPlainText().toUtf8();
         try {
-            ModuleConfig::parse(bytes.toStdString());
+            save(editor.toPlainText());
         } catch (const std::exception& e) {
             QMessageBox::warning(&dialog, "Settings", e.what());
-            return;
-        }
-        QSaveFile file(path());
-        if (!QDir().mkpath(QFileInfo(path()).absolutePath()) || !file.open(QIODevice::WriteOnly) ||
-            file.write(bytes) != bytes.size() || !file.commit()) {
-            QMessageBox::warning(&dialog, "Settings", "Cannot save settings.json");
             return;
         }
         dialog.accept();

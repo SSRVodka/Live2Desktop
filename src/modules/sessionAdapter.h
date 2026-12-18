@@ -22,6 +22,7 @@ class SessionAdapter final : public QObject,
     explicit SessionAdapter(const ModuleConfig& settings);
     ~SessionAdapter() override;
     interaction::Session session;
+    bool acceptsImages() const { return caps.image; }
     bool toolsReady() const { return mcpReady; }
   signals:
     void stateChanged();
@@ -29,6 +30,9 @@ class SessionAdapter final : public QObject,
     void playbackStopped();
 
   private:
+    bool synthesis = false, automatic = false;
+    bool speechEnabled() const override { return synthesis; }
+    bool automaticCapture() const override { return automatic; }
     void changed() override { emit stateChanged(); }
     void request(interaction::Operation, const std::vector<interaction::Message>&) override;
     void cancelRequest() override;

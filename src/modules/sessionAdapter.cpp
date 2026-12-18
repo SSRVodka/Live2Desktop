@@ -20,9 +20,9 @@ SessionAdapter::SessionAdapter(const ModuleConfig& settings)
         tools.append(QJsonObject{{"type", "function"}, {"function", function}});
     }
     caps.text = bool(settings.llm);
-    caps.automaticCapture = settings.stt.mode == "realtime" && settings.stt.automatic;
-    caps.image = settings.llm.images;
-    caps.speech = bool(settings.tts);
+    automatic = settings.stt.mode == "realtime" && settings.stt.automatic;
+    caps.image = caps.text && settings.llm.images;
+    synthesis = bool(settings.tts);
     if (settings.llm)
         chat = std::make_unique<Chat::Client>(session, settings.llm, tools, settings.llm.timeoutMs);
     if (!settings.tts && !settings.stt)

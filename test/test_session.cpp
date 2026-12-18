@@ -31,11 +31,7 @@ struct Fake : SessionServices, IAgentBackend {
     Operation requestId = 0, toolId = 0, captureId = 0, speechId = 0;
     int requests = 0, stops = 0, inputs = 0;
     std::string spoken;
-    Capabilities capabilities() const override {
-        Capabilities c;
-        c.speech = true;
-        return c;
-    }
+    bool speechEnabled() const override { return true; }
     void changed() override {}
     void request(Operation id, const std::vector<Message>&) override {
         requestId = id;

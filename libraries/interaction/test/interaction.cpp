@@ -11,6 +11,9 @@ using namespace interaction;
     } while (0)
 struct Host : IAgentBackend, SessionServices {
     Capabilities caps;
+    bool automatic = false;
+    bool speechEnabled() const override { return true; }
+    bool automaticCapture() const override { return automatic; }
     Operation run = 0, playing = 0;
     std::vector<std::string> segments;
     Capabilities capabilities() const override { return caps; }
@@ -32,7 +35,6 @@ int main() {
     frame.sequence = 3;
     CHECK(queue.push(frame) == Flow::Gap && queue.drained());
     Host host;
-    host.caps.speech = true;
     Session session(host, host);
     auto pic = Frame{Modality::Image, "picture"};
     CHECK(!session.submit("describe", {pic}) && !host.run);
@@ -74,7 +76,7 @@ int main() {
     Operation request = 0;
     int cancelled = 0;
     RemoteAgent agent(
-        "conversation", Capabilities{true, true, false, false, true},
+        "conversation", Capabilities{true, true},
         [&](const auto& conversation, Operation id, const Message& input) {
             if (conversation == "conversation" && input.role == "user")
                 request = id;
@@ -113,12 +115,14 @@ int main() {
     CHECK(host.segments.size() == count && agent.snapshot().back().text == "Read this. Still visible.");
     Host input;
     input.caps.text = false;
-    input.caps.automaticCapture = true;
+    input.automatic = true;
     Session capture(input, input);
     capture.toggleRecording(Input::Dialog);
     CHECK(capture.state().activity() == Activity::Idle);
     capture.boundary(1, true);
     CHECK(capture.state().activity() == Activity::Listening);
+    capture.boundary(1, false);
+    CHECK(capture.state().activity() == Activity::Thinking);
     capture.transcript(1, "only transcribe");
     CHECK(capture.state().transcript == "only transcribe" && input.run == 0);
     input.caps.text = true;

@@ -190,6 +190,10 @@ void AudioHandler::upload() {
     auto* reply = s->upload = s->net->post(request(s->stt), form);
     form->setParent(reply);
     auto consume = [this, reply] {
+        if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200) {
+            inputError("Transcription request failed");
+            return;
+        }
         s->response += reply->readAll();
         if (s->response.size() > 1024 * 1024) {
             inputError("Transcript too large");
@@ -339,7 +343,9 @@ void AudioHandler::pump() {
         return;
     try {
         auto* reply = s->download;
-        if (reply && reply->error() != QNetworkReply::NoError) {
+        if (reply && (reply->error() != QNetworkReply::NoError ||
+                      ((reply->isFinished() || reply->bytesAvailable()) &&
+                       reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200))) {
             outputError("Speech request failed");
             return;
         }

@@ -18,6 +18,10 @@ using namespace interaction;
 ChatBox::ChatBox(SessionAdapter& adapter, QWidget* parent) : QDialog(parent), adapter(adapter) {
     setupUi(this);
     connect(new QShortcut(QKeySequence::Open, this), &QShortcut::activated, this, [this] {
+        if (!this->adapter.acceptsImages()) {
+            QMessageBox::information(this, appName, tr("Enable image input in Service settings first."));
+            return;
+        }
         auto name =
             QFileDialog::getOpenFileName(this, tr("Attach image"), {}, tr("Images (*.png *.jpg *.jpeg)"));
         if (name.isEmpty())
@@ -31,6 +35,7 @@ ChatBox::ChatBox(SessionAdapter& adapter, QWidget* parent) : QDialog(parent), ad
         QBuffer out(&attachment);
         out.open(QIODevice::WriteOnly);
         image.save(&out, "PNG");
+        updateSendButton();
         inputEdit->setPlaceholderText(tr("Image attached. Send or press Ctrl+O to replace."));
     });
     auto* panel = new QWidget;
@@ -39,6 +44,7 @@ ChatBox::ChatBox(SessionAdapter& adapter, QWidget* parent) : QDialog(parent), ad
     messages->setContentsMargins(5, 5, 5, 5);
     scrollArea->setWidget(panel);
     scrollArea->setWidgetResizable(true);
+    connect(inputEdit, &QTextEdit::textChanged, this, &ChatBox::updateSendButton);
     connect(&adapter, &SessionAdapter::stateChanged, this, &ChatBox::refresh);
     refresh();
 
@@ -65,13 +71,21 @@ MessageBubble* ChatBox::append(const QString& text, const QString& role) {
     return bubble;
 }
 
+void ChatBox::updateSendButton() {
+    const auto& state = adapter.session.state();
+    const bool generating = state.generation != Generation::Idle;
+    const bool stop =
+        state.playback != Playback::Idle && inputEdit->toPlainText().isEmpty() && attachment.isEmpty();
+    sendBtn->setEnabled(state.ready() || generating);
+    sendBtn->setText(generating ? tr("Cancel") : stop ? tr("Stop speech") : tr("Send"));
+}
+
 void ChatBox::refresh() {
     const auto& state = adapter.session.state();
     const bool generating = state.generation != Generation::Idle;
     const bool recording = state.capture == Capture::Recording;
     inputEdit->setEnabled(state.ready());
-    sendBtn->setEnabled(state.ready() || generating);
-    sendBtn->setText(generating ? tr("Cancel") : tr("Send"));
+    updateSendButton();
     recordBtn->setEnabled(state.capture == Capture::Idle || (recording && state.microphone == Input::Dialog));
     recordBtn->setText(recording                                ? tr("Stop")
                        : state.capture == Capture::Transcribing ? tr("Wait")
@@ -125,7 +139,9 @@ void ChatBox::refresh() {
 }
 
 void ChatBox::on_sendBtn_clicked() {
-    if (adapter.session.state().generation != Generation::Idle) {
+    const auto& state = adapter.session.state();
+    if (state.generation != Generation::Idle ||
+        (state.playback != Playback::Idle && inputEdit->toPlainText().isEmpty() && attachment.isEmpty())) {
         adapter.session.cancel();
         return;
     }
@@ -133,8 +149,8 @@ void ChatBox::on_sendBtn_clicked() {
     if (!attachment.isEmpty())
         parts.push_back({Modality::Image, attachment.toStdString(), 0, 0, "image/png"});
     if (adapter.session.submit(inputEdit->toPlainText().toStdString(), std::move(parts))) {
-        inputEdit->clear();
         attachment.clear();
+        inputEdit->clear();
         inputEdit->setPlaceholderText({});
     }
 }

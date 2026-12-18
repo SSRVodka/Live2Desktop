@@ -54,6 +54,9 @@ void Client::request(Operation id, const std::vector<Message>& history) {
         req.setRawHeader("Authorization", "Bearer " + QByteArray::fromStdString(settings.api_key));
     pending = network.post(req, QByteArray::fromStdString(body));
     connect(pending, &QNetworkReply::readyRead, this, [this] {
+        if (pending->error() != QNetworkReply::NoError ||
+            pending->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200)
+            return;
         timeout.start();
         auto current = response;
         current->feed(pending->readAll().toStdString(), false);
@@ -68,7 +71,8 @@ void Client::finish() {
     timeout.stop();
     auto* reply = std::exchange(pending, nullptr);
     reply->deleteLater();
-    if (reply->error() != QNetworkReply::NoError) {
+    if (reply->error() != QNetworkReply::NoError ||
+        reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200) {
         session.fail(operation, "Chat request failed");
         return;
     }

@@ -111,12 +111,13 @@ bool Session::submitNow(std::string text, std::vector<Frame> parts, bool command
         return true;
     }
     if (commands && parts.empty() && (text == "/say" || text.rfind("/say ", 0) == 0)) {
-        if (!backend.capabilities().speech || trim(text.substr(4)).empty()) {
+        if (!services.speechEnabled() || trim(text.substr(4)).empty()) {
             data.error = "Speech synthesis and text are required";
             notify(Kind::Failure, 0, data.error);
             return false;
         }
         stopSpeech();
+        run = 0;
         startSpeech(trim(text.substr(4)));
         finishSpeech();
         return true;
@@ -124,8 +125,9 @@ bool Session::submitNow(std::string text, std::vector<Frame> parts, bool command
     auto caps = backend.capabilities();
     bool valid = text.empty() || caps.text;
     for (const auto& p : parts)
-        valid &= !p.bytes.empty() && ((p.kind == Modality::Image && caps.image) ||
-                                      (p.kind == Modality::Audio && caps.audioInput));
+        valid &=
+            !p.bytes.empty() && p.bytes.size() <= 16 * 1024 * 1024 &&
+            ((p.kind == Modality::Image && caps.image) || (p.kind == Modality::Audio && caps.audioInput));
     if (!valid) {
         data.error = "Unsupported agent input";
         notify(Kind::Failure, 0, data.error);
@@ -158,18 +160,22 @@ bool Session::accepts(Operation id) const {
            (data.generation == Generation::Awaiting || data.generation == Generation::Streaming);
 }
 void Session::chunk(Operation id, std::string delta, bool committed) {
-    dispatch([this, id, delta = std::move(delta), committed] {
-        if (!accepts(id))
-            return;
-        data.generation = Generation::Streaming;
-        data.partial += delta;
-        notify(Kind::TextDelta, id, delta);
-        // A tentative prefix must wait for the final non-tool response.
-        provisional |= !committed && !delta.empty();
-        allowed = committed && !provisional;
-        if (allowed)
-            commit(false);
-    });
+    dispatch([this, id, delta = std::move(delta), committed] { append(id, delta, committed); });
+}
+void Session::append(Operation id, const std::string& delta, bool committed) {
+    if (!accepts(id) || delta.empty())
+        return;
+    if (data.partial.size() + delta.size() > 8 * 1024 * 1024) {
+        fail(id, "Response too long");
+        return;
+    }
+    data.generation = Generation::Streaming;
+    data.partial += delta;
+    notify(Kind::TextDelta, id, delta);
+    provisional |= !committed;
+    allowed = committed && !provisional;
+    if (allowed && delta.find_first_of(".?!\n。？！") != std::string::npos)
+        commit(false);
 }
 Flow Session::receive(Operation id, const Frame& frame, bool committed) {
     if (!accepts(id))
@@ -188,27 +194,25 @@ Flow Session::receive(Operation id, const Frame& frame, bool committed) {
         fail(id, "Invalid frame");
         return Flow::Invalid;
     }
-    if (queuedBytes + frame.bytes.size() > 16 * 1024 * 1024)
+    if (queuedBytes[i] + frame.bytes.size() > 16 * 1024 * 1024)
         return Flow::Full;
     lastTime[i] = frame.timestampUs;
     ++expected[i];
-    if (frame.kind == Modality::Text)
-        chunk(id, frame.bytes, committed);
-    else {
-        queuedBytes += frame.bytes.size();
-        dispatch([this, id, frame] {
-            queuedBytes -= frame.bytes.size();
-            if (!accepts(id))
-                return;
-            if (frame.kind == Modality::Image) {
-                images.push_back(frame);
-                notify(Kind::Image, id, {}, &frame);
-            } else {
-                nativeAudio = true;
-                notify(Kind::Audio, id, {}, &frame);
-            }
-        });
-    }
+    queuedBytes[i] += frame.bytes.size();
+    dispatch([this, id, frame, i, committed] {
+        queuedBytes[i] -= frame.bytes.size();
+        if (!accepts(id))
+            return;
+        if (frame.kind == Modality::Text) {
+            append(id, frame.bytes, committed);
+        } else if (frame.kind == Modality::Image) {
+            images.push_back(frame);
+            notify(Kind::Image, id, {}, &frame);
+        } else {
+            nativeAudio = true;
+            notify(Kind::Audio, id, {}, &frame);
+        }
+    });
     return Flow::Accepted;
 }
 void Session::commit(bool final, bool phrase) {
@@ -311,11 +315,15 @@ void Session::interrupt() {
         notify(Kind::RunCancelled, run);
     }
     if (data.capture != Capture::Idle) {
+        bool capturing = data.capture == Capture::Recording;
         data.capture = Capture::Idle;
         data.voiceActive = false;
         data.transcript.clear();
         services.stopCapture();
-        notify(Kind::CaptureStopped, recording);
+        if (capturing)
+            notify(Kind::CaptureStopped, recording);
+        else
+            services.changed();
     }
     stopSpeech();
 }
@@ -357,8 +365,9 @@ void Session::toggleRecording(Input source) {
             data.error.clear();
             data.capture = Capture::Recording;
             data.transcript.clear();
-            data.automaticCapture = backend.capabilities().automaticCapture;
+            data.automaticCapture = services.automaticCapture();
             data.microphone = source;
+            run = 0;
             recording = ++next;
             notify(Kind::CaptureStarted, recording);
             services.record(recording);
@@ -383,6 +392,10 @@ void Session::boundary(Operation id, bool active) {
         if (id == recording && data.capture == Capture::Recording && data.voiceActive != active) {
             data.voiceActive = active;
             notify(active ? Kind::SpeechStarted : Kind::SpeechStopped, id);
+            if (!active && data.automaticCapture) {
+                data.capture = Capture::Transcribing;
+                notify(Kind::CaptureStopped, id);
+            }
         }
     });
 }
@@ -401,7 +414,7 @@ void Session::transcript(Operation id, std::string text) {
     });
 }
 void Session::startSpeech(std::string text) {
-    if (speechFailed || text.empty() || !backend.capabilities().speech)
+    if (speechFailed || text.empty() || !services.speechEnabled())
         return;
     if (!speech) {
         speech = ++next;

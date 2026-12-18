@@ -57,6 +57,8 @@ int main(int argc, char** argv) {
             int length = received.mid(pos, received.indexOf("\r\n", pos) - pos).toInt();
             if (received.size() < end + 4 + length)
                 return;
+            if (received.contains("\"second\""))
+                payload = QByteArray::fromStdString(wav({24000}, std::string(4000, 'D')));
             socket->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " +
                           QByteArray::number(payload.size()) + "\r\n\r\n");
             if (cut) {
@@ -132,7 +134,7 @@ int main(int argc, char** argv) {
     audio.speak(4, "second");
     audio.finishSpeech(4);
     CHECK(QTest::qWaitFor([&] { return drained == 3; }, 2000));
-    CHECK(sink->sound == QByteArray(32000, 'B'));
+    CHECK(sink->sound == QByteArray(16000, 'B') + QByteArray(16000, 'D'));
     sink->stall = true;
     payload = QByteArray::fromStdString(wav({24000}, std::string(400000, 'C')));
     cut = 0;
@@ -151,13 +153,20 @@ int main(int argc, char** argv) {
     audio.speak(6, "stale");
     QTest::qWait(50);
     CHECK(failures == 1 && sink->sound.isEmpty());
+    tts.mode = "wav";
+    AudioHandler complete({}, tts, std::make_unique<Devices>());
+    payload = QByteArray::fromStdString(wav({24000}, std::string(4000, 'A')));
+    QObject::connect(&complete, &AudioHandler::stopped, [&] { ++drained; });
+    complete.speak(1, "complete");
+    complete.finishSpeech(1);
+    CHECK(QTest::qWaitFor([&] { return drained == 4; }, 2000));
     tts.mode = "pcm";
     AudioHandler raw({}, tts, std::make_unique<Devices>());
     payload = QByteArray(3200, 0);
     QObject::connect(&raw, &AudioHandler::stopped, [&] { ++drained; });
     raw.speak(7, "raw");
     raw.finishSpeech(7);
-    CHECK(QTest::qWaitFor([&] { return drained == 4; }, 2000));
+    CHECK(QTest::qWaitFor([&] { return drained == 5; }, 2000));
 #ifdef HAVE_REALTIME
     QWebSocketServer live("test", QWebSocketServer::NonSecureMode);
     CHECK(live.listen(QHostAddress::LocalHost));

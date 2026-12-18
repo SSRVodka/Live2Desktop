@@ -18,6 +18,7 @@ class ChatBox final : public QDialog, public Ui::ChatBox {
 
   private:
     void refresh();
+    void updateSendButton();
     MessageBubble* append(const QString& text, const QString& role);
     SessionAdapter& adapter;
     QVBoxLayout* messages;

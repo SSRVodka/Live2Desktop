@@ -24,11 +24,7 @@ struct TestAdapter : SessionServices, IAgentBackend {
         client->request(id, messages);
     }
     void cancelRequest() override { client->cancel(); }
-    Capabilities capabilities() const override {
-        Capabilities c;
-        c.speech = true;
-        return c;
-    }
+    bool speechEnabled() const override { return true; }
     void changed() override {}
     void runTools(Operation id, std::vector<ToolCall> batch) override {
         calls = std::move(batch);

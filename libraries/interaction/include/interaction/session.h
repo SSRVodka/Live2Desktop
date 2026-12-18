@@ -16,7 +16,6 @@ struct Message {
 };
 struct Capabilities {
     bool text = true, image = false, audioInput = false, audioOutput = false;
-    bool speech = false, automaticCapture = false;
 };
 enum class Generation { Idle, Awaiting, Streaming, Tools };
 enum class Capture { Idle, Recording, Transcribing };
@@ -80,6 +79,8 @@ class IAgentBackend {
 class SessionServices {
   public:
     virtual ~SessionServices() = default;
+    virtual bool speechEnabled() const { return false; }
+    virtual bool automaticCapture() const { return false; }
     virtual void changed() {}
     virtual void record(Operation) {}
     virtual void transcribe(Operation) {}
@@ -138,12 +139,13 @@ class Session {
     bool nativeAudio = false, allowed = false, provisional = false, speechFailed = false;
     std::set<std::string> activeTools, finishedTools;
     uint64_t lastTime[3]{};
-    size_t queuedBytes = 0;
+    size_t queuedBytes[3]{};
     bool submitNow(std::string, std::vector<Frame>, bool commands = true);
     void dispatch(std::function<void()>);
     void notify(Kind, Operation, std::string payload = {}, const Frame* frame = nullptr);
     bool accepts(Operation id) const;
     void ask();
+    void append(Operation id, const std::string& delta, bool committed);
     void commit(bool final, bool phrase = false);
     void startSpeech(std::string);
     void finishSpeech();

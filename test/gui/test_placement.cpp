@@ -17,7 +17,8 @@ int main(int argc, char** argv) {
     QApplication app(argc, argv);
     QTemporaryDir dir;
     CHECK(dir.isValid());
-    QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, dir.path());
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
     CHECK(PlatformWindowManager::visible({4000, 5, 100, 600}, {10, 30, 500, 400}) ==
           QRect(410, 30, 100, 400));
 #ifdef Q_OS_LINUX
@@ -27,7 +28,7 @@ int main(int argc, char** argv) {
     QLocalServer server, events;
     CHECK(QDir().mkpath(path) && server.listen(path + ".socket.sock") &&
           events.listen(path + ".socket2.sock"));
-    QSettings config("SSRVodka Inc.", "Live2Desktop");
+    QSettings config(QSettings::IniFormat, QSettings::UserScope, "SSRVodka Inc.", "Live2Desktop");
     config.beginGroup("avatar/hyprland");
     QRect saved(110, 70, 320, 310);
     config.setValue("output", "missing");
@@ -74,12 +75,12 @@ int main(int argc, char** argv) {
     manager.beforeClose([&] { closed = true; });
     CHECK(QTest::qWaitFor([&] { return closed; }, 750) && config.value("rect").toRect() == saved);
     qunsetenv("HYPRLAND_INSTANCE_SIGNATURE");
+#endif
     QWidget first, second;
     PlatformWindowManager qt, restored;
     qt.attach(&first);
     first.setGeometry(120, 110, 240, 200);
     qt.save();
     restored.attach(&second);
-    CHECK(second.size() == first.size());
-#endif
+    CHECK(second.geometry() == first.geometry());
 }

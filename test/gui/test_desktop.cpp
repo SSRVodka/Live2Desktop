@@ -3,6 +3,7 @@
 #include "gui/configDialog.h"
 #include "modules/sessionAdapter.h"
 #include "config/jsonFile.h"
+#include "config/settings.h"
 #include <QApplication>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -64,6 +65,32 @@ int main(int argc, char** argv) {
     const auto original = fs::current_path();
     QTemporaryDir temp;
     CHECK(temp.isValid() && QDir::setCurrent(temp.path()));
+#ifdef Q_OS_LINUX
+    qputenv("XDG_CONFIG_HOME", temp.path().toUtf8());
+    CHECK(settings::path().startsWith(temp.path() + "/"));
+    QString warning;
+    auto initial = settings::load(warning);
+    CHECK(!initial.tts && warning.isEmpty() && !QFile::exists(settings::path()));
+    QString voice =
+        R"({"schema_version":1,"speech":{"tts":{"endpoint":"http://localhost/speech","model":"voice","voice":"v"}}})";
+    settings::save(voice);
+    CHECK(!initial.tts && settings::load(warning).tts && warning.isEmpty());
+    try {
+        settings::save(R"({"schema_version":2})");
+        CHECK(false);
+    } catch (const std::invalid_argument&) {
+    }
+    CHECK(settings::read() == voice);
+    auto originalFile = settings::path();
+    qputenv("XDG_CONFIG_HOME", originalFile.toUtf8());
+    try {
+        settings::save(R"({"schema_version":1})");
+        CHECK(false);
+    } catch (const std::runtime_error&) {
+    }
+    qputenv("XDG_CONFIG_HOME", temp.path().toUtf8());
+    CHECK(settings::read() == voice);
+#endif
     fs::create_directory("Resources");
     for (const auto directory : {"FrameworkShaders", "Resources/Hiyori"})
         fs::copy(original / directory, directory, fs::copy_options::recursive);
