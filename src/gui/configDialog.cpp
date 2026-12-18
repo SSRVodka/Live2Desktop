@@ -7,9 +7,7 @@
 
 using nlohmann::json;
 
-ConfigDialog::ConfigDialog(QWidget* parent) : QDialog(parent) {
-    setupUi(this);
-}
+ConfigDialog::ConfigDialog(QWidget* parent) : QDialog(parent) { setupUi(this); }
 
 void ConfigDialog::setCurrentModel(const QString& name) {
     currentModelName->setText(name);
@@ -40,7 +38,8 @@ void ConfigDialog::refresh() {
     motionList->clear();
     const auto& refs = document.at("FileReferences");
     for (const auto& item : refs.at("Expressions"))
-        expressionList->addItem(QString::fromStdString(item.value("Name", item.at("File").get<std::string>())));
+        expressionList->addItem(
+            QString::fromStdString(item.value("Name", item.at("File").get<std::string>())));
     for (const auto group : {"Idle", "TapBody"}) {
         for (const auto& item : refs.at("Motions").at(group)) {
             QString text = QString::fromStdString(item.at("File").get<std::string>());
@@ -61,7 +60,8 @@ void ConfigDialog::save(json next) {
 
 void ConfigDialog::addFiles(bool expressions) {
     const auto paths = QFileDialog::getOpenFileNames(this, appName, directory,
-        expressions ? tr("Expression (*.exp3.json)") : tr("Motion (*.motion3.json)"));
+                                                     expressions ? tr("Expression (*.exp3.json)")
+                                                                 : tr("Motion (*.motion3.json)"));
     if (paths.isEmpty()) return;
     auto next = document;
     auto& refs = next["FileReferences"];
@@ -70,8 +70,10 @@ void ConfigDialog::addFiles(bool expressions) {
         if (expressions)
             refs["Expressions"].push_back({{"File", relative}, {"Name", relative}});
         else
-            refs["Motions"][idleCheckBox->isChecked() ? "Idle" : "TapBody"].push_back({
-                {"File", relative}, {"FadeInTime", DEFAULT_FADE_IN_TIME}, {"FadeOutTime", DEFAULT_FADE_OUT_TIME}});
+            refs["Motions"][idleCheckBox->isChecked() ? "Idle" : "TapBody"].push_back(
+                {{"File", relative},
+                 {"FadeInTime", DEFAULT_FADE_IN_TIME},
+                 {"FadeOutTime", DEFAULT_FADE_OUT_TIME}});
     }
     save(std::move(next));
 }
@@ -83,11 +85,14 @@ void ConfigDialog::removeFiles(bool expressions) {
     auto& refs = next["FileReferences"];
     auto& motions = refs["Motions"];
     const int idle = int(motions["Idle"].size());
-    for (int row = list->count()-1; row >= 0; --row) {
+    for (int row = list->count() - 1; row >= 0; --row) {
         if (!list->item(row)->isSelected()) continue;
-        if (expressions) refs["Expressions"].erase(row);
-        else if (row < idle) motions["Idle"].erase(row);
-        else motions["TapBody"].erase(row-idle);
+        if (expressions)
+            refs["Expressions"].erase(row);
+        else if (row < idle)
+            motions["Idle"].erase(row);
+        else
+            motions["TapBody"].erase(row - idle);
     }
     save(std::move(next));
 }

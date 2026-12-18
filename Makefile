@@ -67,9 +67,10 @@ else
 	$(CP) misc/icons/${APP_NAME}.png $(PACK_DIR)
 	$(CP) $(BUILD_DIR)/bin/${APP_NAME} $(PACK_DIR)/usr/bin/
 	$(CP) -r $(BUILD_DIR)/bin/config $(PACK_DIR)/usr/bin/
-	$(CP) -r $(BUILD_DIR)/bin/models $(PACK_DIR)/usr/bin/
+	if [ -d $(BUILD_DIR)/bin/models ]; then $(CP) -r $(BUILD_DIR)/bin/models $(PACK_DIR)/usr/bin/; fi
 	$(CP) -r $(BUILD_DIR)/bin/Resources $(BUILD_DIR)/bin/FrameworkShaders $(BUILD_DIR)/bin/ProjectShaders $(PACK_DIR)/usr/bin/
-	$(CP) -r $(BUILD_DIR)/lib/* $(PACK_DIR)/usr/lib/
+	$(CP) -a $(BUILD_DIR)/lib/*.so* $(PACK_DIR)/usr/lib/
+	patchelf --set-rpath '$$ORIGIN/../lib' $(PACK_DIR)/usr/bin/$(APP_NAME)
 	# patching rpath of dynamic libraries
 	find $(PACK_DIR)/usr/lib/ -name "*.so*" | xargs -i patchelf --set-rpath '$$ORIGIN' {}
 	# deploy with linuxdeployqt

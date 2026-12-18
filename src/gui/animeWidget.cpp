@@ -28,15 +28,14 @@ void AnimeWidget::initializeGL() {
     APP_CALL_GLFUNC initializeOpenGLFunctions();
     engine = createCubismEngine();
     resizeGL(width(), height());
-    if (!engine->load(selected))
-        stdLogger.Exception("Failed to load the selected avatar");
+    if (!engine->load(selected)) stdLogger.Exception("Failed to load the selected avatar");
     clock.start();
 }
 
-bool AnimeWidget::switchModel(const std::string& name) {
+bool AnimeWidget::switchModel(const std::string& name, const AvatarEngine::Commit& commit) {
     if (!engine) return false;
     makeCurrent();
-    const bool loaded = engine->load(name);
+    const bool loaded = engine->load(name, commit);
     doneCurrent();
     if (loaded) selected = name;
     return loaded;
@@ -46,9 +45,7 @@ AvatarCapabilities AnimeWidget::capabilities() const {
     return engine ? engine->capabilities() : AvatarCapabilities{};
 }
 
-bool AnimeWidget::startLipSync(const std::string& path) {
-    return speech.Start(path);
-}
+bool AnimeWidget::startLipSync(const std::string& path) { return speech.Start(path); }
 
 void AnimeWidget::paintGL() {
     const float elapsed = clock.restart() / 1000.f;
@@ -57,8 +54,7 @@ void AnimeWidget::paintGL() {
 }
 
 void AnimeWidget::resizeGL(int w, int h) {
-    if (w > 0 && h > 0)
-        engine->resize(qRound(w*devicePixelRatioF()), qRound(h*devicePixelRatioF()));
+    if (w > 0 && h > 0) engine->resize(qRound(w * devicePixelRatioF()), qRound(h * devicePixelRatioF()));
 }
 
 void AnimeWidget::mousePressEvent(QMouseEvent*) { dragging = false; }
@@ -66,12 +62,12 @@ void AnimeWidget::mousePressEvent(QMouseEvent*) { dragging = false; }
 void AnimeWidget::mouseMoveEvent(QMouseEvent* e) {
     if (!engine || !e->buttons()) return;
     dragging = true;
-    const float scale = qMax(1, qMax(width(),height()));
-    engine->look((2.f*e->x()-width())/scale, (height()-2.f*e->y())/scale);
+    const float scale = qMax(1, qMax(width(), height()));
+    engine->look((2.f * e->x() - width()) / scale, (height() - 2.f * e->y()) / scale);
 }
 
 void AnimeWidget::mouseReleaseEvent(QMouseEvent*) {
     if (!engine) return;
-    engine->look(0,0);
+    engine->look(0, 0);
     if (!dragging) engine->tap();
 }

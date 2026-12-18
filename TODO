@@ -10,6 +10,3 @@
 - [] Add error reason for STT server
 - [] Replace ffmpeg dependency with media process logic
 - [] Extract style string of message bubble from code
-- [] Replace cJSON with modern nlohmann/json.hpp (resourceLoader.cpp, configDialog.cpp)
-- [] Add configuration manager for LLM instead of naive implementation (direct JSON read)
-- [] Add tests for OPENAI Client Stream

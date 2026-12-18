@@ -122,10 +122,7 @@ void mainWindow::exitApp() { app->exit(0); }
 
 void mainWindow::switchClicked(QAction* curAct) {
     const auto name = curAct->text().toStdString();
-    if (animeWidget->switchModel(name)) {
-        if (catalog.select(name)) return;
-        animeWidget->switchModel(catalog.current);
-    }
+    if (animeWidget->switchModel(name, [&] { return catalog.select(name); })) return;
     for (auto* action : modelList)
         action->setChecked(action->text().toStdString() == catalog.current);
     QMessageBox::warning(this, appName, tr("Failed to select or save the requested model."));

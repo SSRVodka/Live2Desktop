@@ -2,7 +2,7 @@
 /**
  * @file configDialog.h
  * @brief Configurations dialog for the application.
- * 
+ *
  * @author SSRVodka
  * @date   Feb 12, 2024
  */
@@ -15,20 +15,19 @@
 
 class ConfigDialog : public QDialog, public Ui::configDialog {
     Q_OBJECT
-public:
+  public:
     ConfigDialog(QWidget* parent = nullptr);
 
-
-public slots:
+  public slots:
     void setCurrentModel(const QString& modelName);
 
-private slots:
+  private slots:
     void on_expressionAddBtn_clicked();
     void on_motionAddBtn_clicked();
     void on_expressionRmBtn_clicked();
     void on_motionRmBtn_clicked();
 
-private:
+  private:
     void addFiles(bool expressions);
     void removeFiles(bool expressions);
     void refresh();

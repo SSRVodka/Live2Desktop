@@ -7,16 +7,16 @@
 
 class AnimeWidget : public QOpenGLWidget {
     Q_OBJECT
-public:
+  public:
     explicit AnimeWidget(QWidget* parent = nullptr);
     ~AnimeWidget() override;
     void initialModel(const std::string& name) { selected = name; }
-    bool switchModel(const std::string& name);
+    bool switchModel(const std::string& name, const AvatarEngine::Commit& commit = {});
     bool startLipSync(const std::string& filePath);
     void stopLipSync() { speech = {}; }
     AvatarCapabilities capabilities() const;
 
-protected:
+  protected:
     void initializeGL() override;
     void paintGL() override;
     void resizeGL(int width, int height) override;
@@ -25,7 +25,7 @@ protected:
     void mouseMoveEvent(QMouseEvent*) override;
     void timerEvent(QTimerEvent*) override { update(); }
 
-private:
+  private:
     void cleanup();
     std::string selected;
     QElapsedTimer clock;

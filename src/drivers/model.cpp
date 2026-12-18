@@ -7,7 +7,7 @@
 #include "Motion/CubismPoseUpdater.hpp"
 
 #include <nlohmann/json.hpp>
-#include <vector>
+#include <algorithm>
 
 #include <Id/CubismIdManager.hpp>
 #include <Motion/CubismMotion.hpp>
@@ -18,8 +18,6 @@
 
 #include <CubismDefaultParameterId.hpp>
 #include <CubismModelSettingJson.hpp>
-
-
 
 #include "drivers/model.h"
 #include "drivers/modelParameters.h"
@@ -33,21 +31,7 @@ using namespace Live2D::Cubism::Framework;
 using namespace Live2D::Cubism::Framework::DefaultParameterId;
 using namespace ModelParameters;
 
-namespace {
-    csmByte* CreateBuffer(const csmChar* path, csmSizeInt* size) {
-        
-        return ToolFunctions::LoadFileAsBytes(path, size);
-    }
-
-    void DeleteBuffer(csmByte* buffer, const csmChar* path = "") {
-        ToolFunctions::ReleaseBytes(buffer);
-    }
-}
-
-Model::Model()
-    : CubismUserModel()
-    , _modelSetting(NULL)
-    {
+Model::Model() : CubismUserModel(), _modelSetting(nullptr) {
 
     _idParamAngleX = CubismFramework::GetIdManager()->GetId(ParamAngleX);
     _idParamAngleY = CubismFramework::GetIdManager()->GetId(ParamAngleY);
@@ -61,36 +45,30 @@ Model::~Model() {
 
     ReleaseMotions();
     ReleaseExpressions();
-    if(_modelSetting) {
-        for (csmInt32 i = 0; i < _modelSetting->GetMotionGroupCount(); i++) {
-            const csmChar* group = _modelSetting->GetMotionGroupName(i);
-            ReleaseMotionGroup(group);
-        }
-        delete(_modelSetting);
-    }
+    delete _modelSetting;
 }
 
 bool Model::LoadAssets(const char* dir, const char* fileName, int width, int height) {
     _modelHomeDir = dir;
 
-
     csmSizeInt size;
     const csmString path = csmString(dir) + fileName;
 
-    csmByte* buffer = CreateBuffer(path.GetRawString(), &size);
-    if(buffer == NULL)
-        return false;
-    
+    csmByte* buffer = ToolFunctions::LoadFileAsBytes(path.GetRawString(), &size);
+    if (buffer == nullptr) return false;
+
     const auto data = nlohmann::json::parse(buffer, buffer + size, nullptr, false);
-    if (!data.is_object() || !data.contains("FileReferences") ||
-        !data["FileReferences"].is_object() || !data["FileReferences"].contains("Moc") ||
-        !data["FileReferences"]["Moc"].is_string() ||
-        !data["FileReferences"].contains("Textures") || !data["FileReferences"]["Textures"].is_array()) {
-        DeleteBuffer(buffer);
+    if (!data.is_object() || !data.contains("FileReferences") || !data["FileReferences"].is_object() ||
+        !data["FileReferences"].contains("Moc") || !data["FileReferences"]["Moc"].is_string() ||
+        !data["FileReferences"].contains("Textures") || !data["FileReferences"]["Textures"].is_array() ||
+        data["FileReferences"]["Textures"].empty() ||
+        !std::all_of(data["FileReferences"]["Textures"].begin(), data["FileReferences"]["Textures"].end(),
+                     [](const auto& item) { return item.is_string() && item != ""; })) {
+        ToolFunctions::ReleaseBytes(buffer);
         return false;
     }
     ICubismModelSetting* setting = new CubismModelSettingJson(buffer, size);
-    DeleteBuffer(buffer, path.GetRawString());
+    ToolFunctions::ReleaseBytes(buffer);
 
     if (!SetupModel(setting)) return false;
 
@@ -107,8 +85,7 @@ float Model::Speech::GetParameter() {
     return std::max(amplitude, motion.GetRms()) * (LIP_SYNC_RMS_WEIGHT / 0.8f);
 }
 
-bool Model::SetupModel(ICubismModelSetting* setting)
-{
+bool Model::SetupModel(ICubismModelSetting* setting) {
     _updating = true;
     _initialized = false;
 
@@ -122,13 +99,11 @@ bool Model::SetupModel(ICubismModelSetting* setting)
         csmString path = _modelSetting->GetModelFileName();
         path = _modelHomeDir + path;
 
+        buffer = ToolFunctions::LoadFileAsBytes(path.GetRawString(), &size);
+        if (buffer == nullptr) return false;
 
-        buffer = CreateBuffer(path.GetRawString(), &size);
-        if(buffer==NULL)
-            return false;
-        
         LoadModel(buffer, size, true);
-        DeleteBuffer(buffer, path.GetRawString());
+        ToolFunctions::ReleaseBytes(buffer);
     }
 
     if (!_model) return false;
@@ -141,19 +116,18 @@ bool Model::SetupModel(ICubismModelSetting* setting)
             csmString path = _modelSetting->GetExpressionFileName(i);
             path = _modelHomeDir + path;
 
-            buffer = CreateBuffer(path.GetRawString(), &size);
-            if(buffer == NULL)
-                return false;
+            buffer = ToolFunctions::LoadFileAsBytes(path.GetRawString(), &size);
+            if (buffer == nullptr) return false;
 
             ACubismMotion* motion = LoadExpression(buffer, size, name.GetRawString());
 
-            if (_expressions[name] != NULL) {
+            if (_expressions[name] != nullptr) {
                 ACubismMotion::Delete(_expressions[name]);
-                _expressions[name] = NULL;
+                _expressions[name] = nullptr;
             }
             _expressions[name] = motion;
 
-            DeleteBuffer(buffer, path.GetRawString());
+            ToolFunctions::ReleaseBytes(buffer);
         }
     }
 
@@ -162,10 +136,10 @@ bool Model::SetupModel(ICubismModelSetting* setting)
         csmString path = _modelSetting->GetPhysicsFileName();
         path = _modelHomeDir + path;
 
-        buffer = CreateBuffer(path.GetRawString(), &size);
-        if(buffer) {
+        buffer = ToolFunctions::LoadFileAsBytes(path.GetRawString(), &size);
+        if (buffer) {
             LoadPhysics(buffer, size);
-            DeleteBuffer(buffer, path.GetRawString());
+            ToolFunctions::ReleaseBytes(buffer);
         }
     }
 
@@ -174,10 +148,10 @@ bool Model::SetupModel(ICubismModelSetting* setting)
         csmString path = _modelSetting->GetPoseFileName();
         path = _modelHomeDir + path;
 
-        buffer = CreateBuffer(path.GetRawString(), &size);
-        if(buffer) {
+        buffer = ToolFunctions::LoadFileAsBytes(path.GetRawString(), &size);
+        if (buffer) {
             LoadPose(buffer, size);
-            DeleteBuffer(buffer, path.GetRawString());
+            ToolFunctions::ReleaseBytes(buffer);
         }
     }
 
@@ -192,11 +166,16 @@ bool Model::SetupModel(ICubismModelSetting* setting)
 
         csmVector<CubismBreath::BreathParameterData> breathParameters;
 
-        breathParameters.PushBack(CubismBreath::BreathParameterData(_idParamAngleX, 0.0f, 15.0f, 6.5345f, 0.5f));
-        breathParameters.PushBack(CubismBreath::BreathParameterData(_idParamAngleY, 0.0f, 8.0f, 3.5345f, 0.5f));
-        breathParameters.PushBack(CubismBreath::BreathParameterData(_idParamAngleZ, 0.0f, 10.0f, 5.5345f, 0.5f));
-        breathParameters.PushBack(CubismBreath::BreathParameterData(_idParamBodyAngleX, 0.0f, 4.0f, 15.5345f, 0.5f));
-        breathParameters.PushBack(CubismBreath::BreathParameterData(CubismFramework::GetIdManager()->GetId(ParamBreath), 0.5f, 0.5f, 3.2345f, 0.5f));
+        breathParameters.PushBack(
+            CubismBreath::BreathParameterData(_idParamAngleX, 0.0f, 15.0f, 6.5345f, 0.5f));
+        breathParameters.PushBack(
+            CubismBreath::BreathParameterData(_idParamAngleY, 0.0f, 8.0f, 3.5345f, 0.5f));
+        breathParameters.PushBack(
+            CubismBreath::BreathParameterData(_idParamAngleZ, 0.0f, 10.0f, 5.5345f, 0.5f));
+        breathParameters.PushBack(
+            CubismBreath::BreathParameterData(_idParamBodyAngleX, 0.0f, 4.0f, 15.5345f, 0.5f));
+        breathParameters.PushBack(CubismBreath::BreathParameterData(
+            CubismFramework::GetIdManager()->GetId(ParamBreath), 0.5f, 0.5f, 3.2345f, 0.5f));
 
         _breath->SetParameters(breathParameters);
     }
@@ -205,10 +184,10 @@ bool Model::SetupModel(ICubismModelSetting* setting)
     if (strcmp(_modelSetting->GetUserDataFile(), "") != 0) {
         csmString path = _modelSetting->GetUserDataFile();
         path = _modelHomeDir + path;
-        buffer = CreateBuffer(path.GetRawString(), &size);
-        if(buffer) {
+        buffer = ToolFunctions::LoadFileAsBytes(path.GetRawString(), &size);
+        if (buffer) {
             LoadUserData(buffer, size);
-            DeleteBuffer(buffer, path.GetRawString());
+            ToolFunctions::ReleaseBytes(buffer);
         }
     }
 
@@ -232,7 +211,8 @@ bool Model::SetupModel(ICubismModelSetting* setting)
     _updateScheduler.AddUpdatableList(CSM_NEW CubismExpressionUpdater(*_expressionManager));
     if (_physics) _updateScheduler.AddUpdatableList(CSM_NEW CubismPhysicsUpdater(*_physics));
     if (_pose) _updateScheduler.AddUpdatableList(CSM_NEW CubismPoseUpdater(*_pose));
-    if (_eyeBlink) _updateScheduler.AddUpdatableList(CSM_NEW CubismEyeBlinkUpdater(_motionUpdated, *_eyeBlink));
+    if (_eyeBlink)
+        _updateScheduler.AddUpdatableList(CSM_NEW CubismEyeBlinkUpdater(_motionUpdated, *_eyeBlink));
     _updateScheduler.AddUpdatableList(CSM_NEW CubismBreathUpdater(*_breath));
     _updateScheduler.AddUpdatableList(CSM_NEW CubismLipSyncUpdater(_lipSyncIds, speech));
 
@@ -280,18 +260,21 @@ void Model::PreloadMotionGroup(const csmChar* group) {
     const csmInt32 count = _modelSetting->GetMotionCount(group);
 
     for (csmInt32 i = 0; i < count; i++) {
-        //ex) idle_0
+        // ex) idle_0
         csmString name = Utils::CubismString::GetFormatedString("%s_%d", group, i);
         csmString path = _modelSetting->GetMotionFileName(group, i);
         path = _modelHomeDir + path;
 
-
         csmByte* buffer;
         csmSizeInt size;
-        buffer = CreateBuffer(path.GetRawString(), &size);
-        if(buffer) {
-            CubismMotion* tmpMotion = static_cast<CubismMotion*>(LoadMotion(buffer, size, name.GetRawString()));
-            if (!tmpMotion) { DeleteBuffer(buffer); continue; }
+        buffer = ToolFunctions::LoadFileAsBytes(path.GetRawString(), &size);
+        if (buffer) {
+            CubismMotion* tmpMotion =
+                static_cast<CubismMotion*>(LoadMotion(buffer, size, name.GetRawString()));
+            if (!tmpMotion) {
+                ToolFunctions::ReleaseBytes(buffer);
+                continue;
+            }
             csmFloat32 fadeTime = _modelSetting->GetMotionFadeInTimeValue(group, i);
             if (fadeTime >= 0.0f) {
                 tmpMotion->SetFadeInTime(fadeTime);
@@ -303,29 +286,19 @@ void Model::PreloadMotionGroup(const csmChar* group) {
             }
             tmpMotion->SetEffectIds(_eyeBlinkIds, _lipSyncIds);
 
-            if (_motions[name] != NULL) {
+            if (_motions[name] != nullptr) {
                 ACubismMotion::Delete(_motions[name]);
             }
             _motions[name] = tmpMotion;
 
-            DeleteBuffer(buffer, path.GetRawString());
-        }
-    }
-}
-
-void Model::ReleaseMotionGroup(const csmChar* group) const {
-    const csmInt32 count = _modelSetting->GetMotionCount(group);
-    for (csmInt32 i = 0; i < count; i++) {
-        csmString voice = _modelSetting->GetMotionSoundFileName(group, i);
-        if (strcmp(voice.GetRawString(), "") != 0) {
-            csmString path = voice;
-            path = _modelHomeDir + path;
+            ToolFunctions::ReleaseBytes(buffer);
         }
     }
 }
 
 void Model::ReleaseMotions() {
-    for (csmMap<csmString, ACubismMotion*>::const_iterator iter = _motions.Begin(); iter != _motions.End(); ++iter) {
+    for (csmMap<csmString, ACubismMotion*>::const_iterator iter = _motions.Begin(); iter != _motions.End();
+         ++iter) {
         ACubismMotion::Delete(iter->Second);
     }
 
@@ -333,7 +306,8 @@ void Model::ReleaseMotions() {
 }
 
 void Model::ReleaseExpressions() {
-    for (csmMap<csmString, ACubismMotion*>::const_iterator iter = _expressions.Begin(); iter != _expressions.End(); ++iter) {
+    for (csmMap<csmString, ACubismMotion*>::const_iterator iter = _expressions.Begin();
+         iter != _expressions.End(); ++iter) {
         ACubismMotion::Delete(iter->Second);
     }
 
@@ -345,7 +319,7 @@ void Model::Update(float deltaTimeSeconds, float speechRms) {
     _motionUpdated = false;
     _model->LoadParameters(); /* Load last saved state. */
     if (_motionManager->IsFinished()) {
-        /* If there is no motion playback, playback is performed at random 
+        /* If there is no motion playback, playback is performed at random
          * from among the standby motions. */
         StartRandomMotion(MotionGroupIdle, PriorityIdle);
     } else {
@@ -357,121 +331,41 @@ void Model::Update(float deltaTimeSeconds, float speechRms) {
     _opacity = _model->GetModelOpacity();
     _updateScheduler.OnLateUpdate(_model, deltaTimeSeconds);
     _model->Update();
-
 }
 
-CubismMotionQueueEntryHandle Model::StartMotion(const csmChar* group, csmInt32 no, csmInt32 priority, ACubismMotion::FinishedMotionCallback onFinishedMotionHandler) {
-    if (priority == PriorityForce) {
-        _motionManager->SetReservePriority(priority);
-    } else if (!_motionManager->ReserveMotion(priority)) {
-        return InvalidMotionQueueEntryHandleValue;
-    }
+void Model::StartRandomMotion(const csmChar* group, csmInt32 priority) {
+    const auto count = _modelSetting->GetMotionCount(group);
+    if (count == 0) return;
+    const auto no = rand() % count;
+    const auto name = Utils::CubismString::GetFormatedString("%s_%d", group, no);
+    auto* motion = _motions[name];
+    if (!motion || !_motionManager->ReserveMotion(priority)) return;
 
-    const csmString fileName = _modelSetting->GetMotionFileName(group, no);
-
-    //ex) idle_0
-    csmString name = Utils::CubismString::GetFormatedString("%s_%d", group, no);
-    CubismMotion* motion = static_cast<CubismMotion*>(_motions[name.GetRawString()]);
-    csmBool autoDelete = false;
-
-    if (motion == NULL) {
-        csmString path = fileName;
-        path = _modelHomeDir + path;
-
-        csmByte* buffer;
-        csmSizeInt size;
-        buffer = CreateBuffer(path.GetRawString(), &size);
-        if(buffer) {
-            motion = static_cast<CubismMotion*>(LoadMotion(buffer, size, NULL, onFinishedMotionHandler));
-            if (!motion) { DeleteBuffer(buffer); return InvalidMotionQueueEntryHandleValue; }
-            csmFloat32 fadeTime = _modelSetting->GetMotionFadeInTimeValue(group, no);
-            if (fadeTime >= 0.0f) {
-                motion->SetFadeInTime(fadeTime);
-            }
-
-            fadeTime = _modelSetting->GetMotionFadeOutTimeValue(group, no);
-            if (fadeTime >= 0.0f) {
-                motion->SetFadeOutTime(fadeTime);
-            }
-            motion->SetEffectIds(_eyeBlinkIds, _lipSyncIds);
-            autoDelete = true; /* Removed from memory on exit. */
-
-            DeleteBuffer(buffer, path.GetRawString());
-        }
-    }
-    else {
-        motion->SetFinishedMotionHandler(onFinishedMotionHandler);
-    }
-
-    if (!motion) return InvalidMotionQueueEntryHandleValue;
-    /* voice */
     csmString voice = _modelSetting->GetMotionSoundFileName(group, no);
-    if (strcmp(voice.GetRawString(), "") != 0) {
-        csmString path = voice;
-        path = _modelHomeDir + path;
-        stdLogger.Warning("start lip-sync (internal)");
-        speech.motion.Start(path.GetRawString());
-    }
-
-    return  _motionManager->StartMotionPriority(motion, autoDelete, priority);
-}
-
-CubismMotionQueueEntryHandle Model::StartRandomMotion(const csmChar* group, csmInt32 priority, ACubismMotion::FinishedMotionCallback onFinishedMotionHandler) {
-    if (_modelSetting->GetMotionCount(group) == 0) {
-        return InvalidMotionQueueEntryHandleValue;
-    }
-
-    csmInt32 no = rand() % _modelSetting->GetMotionCount(group);
-
-    return StartMotion(group, no, priority, onFinishedMotionHandler);
-}
-
-void Model::DoDraw() {
-    if (_model == NULL)
-        return;
-
-    GetRenderer<Rendering::CubismRenderer_OpenGLES2>()->DrawModel();
+    if (voice.GetLength() > 0) speech.motion.Start((_modelHomeDir + voice).GetRawString());
+    _motionManager->StartMotionPriority(motion, false, priority);
 }
 
 void Model::Draw(CubismMatrix44& matrix) {
-    if (_model == NULL)
-        return;
+    if (_model == nullptr) return;
 
     matrix.MultiplyByMatrix(_modelMatrix);
 
     GetRenderer<Rendering::CubismRenderer_OpenGLES2>()->SetMvpMatrix(&matrix);
 
-    DoDraw();
-}
-
-csmBool Model::HitTest(const csmChar* hitAreaName, csmFloat32 x, csmFloat32 y) {
-    /* When transparent, there is no hit detection. */
-    if (_opacity < 1)
-        return false;
-    
-    const csmInt32 count = _modelSetting->GetHitAreasCount();
-    for (csmInt32 i = 0; i < count; i++) {
-        if (strcmp(_modelSetting->GetHitAreaName(i), hitAreaName) == 0) {
-            const CubismIdHandle drawID = _modelSetting->GetHitAreaId(i);
-            return IsHit(drawID, x, y);
-        }
-    }
-    return false; /* false if not present. */
+    GetRenderer<Rendering::CubismRenderer_OpenGLES2>()->DrawModel();
 }
 
 void Model::SetExpression(const csmChar* expressionID) {
     ACubismMotion* motion = _expressions[expressionID];
 
-    if (motion != NULL) {
+    if (motion != nullptr) {
         _expressionManager->StartMotion(motion, false);
-    }
-    else {
     }
 }
 
 void Model::SetRandomExpression() {
-    if (_expressions.GetSize() == 0)
-        return;
+    if (_expressions.GetSize() == 0) return;
 
     csmInt32 no = rand() % _expressions.GetSize();
     csmMap<csmString, ACubismMotion*>::const_iterator map_ite;
@@ -487,22 +381,11 @@ void Model::SetRandomExpression() {
 }
 
 bool Model::SetupTextures() {
-    for (csmInt32 modelTextureNumber = 0; modelTextureNumber < _modelSetting->GetTextureCount(); modelTextureNumber++) {
-        /* Skip load-bind process if texture name is an empty string. */
-        if (strcmp(_modelSetting->GetTextureFileName(modelTextureNumber), "") == 0)
-            continue;
-
-        /* Load textures into the OpenGL texture unit. */
-        csmString texturePath = _modelSetting->GetTextureFileName(modelTextureNumber);
-        texturePath = _modelHomeDir + texturePath;
-
-        TextureManager::TextureInfo* texture = textures.CreateTextureFromPngFile(texturePath.GetRawString());
+    for (csmInt32 i = 0; i < _modelSetting->GetTextureCount(); ++i) {
+        const auto path = _modelHomeDir + _modelSetting->GetTextureFileName(i);
+        const auto texture = textures.CreateTextureFromPngFile(path.GetRawString());
         if (!texture) return false;
-        {
-            const csmInt32 glTextueNumber = texture->id;
-            /* OpenGL */
-            GetRenderer<Rendering::CubismRenderer_OpenGLES2>()->BindTexture(modelTextureNumber, glTextueNumber);
-        }
+        GetRenderer<Rendering::CubismRenderer_OpenGLES2>()->BindTexture(i, texture);
     }
 
 #ifdef PREMULTIPLIED_ALPHA_ENABLE

@@ -10,6 +10,7 @@ struct ModelCatalog {
 
     bool load(const std::string& path = CONFIG_FILE_PATH);
     bool select(const std::string& name);
-private:
+
+  private:
     std::string configPath;
 };

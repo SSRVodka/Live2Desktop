@@ -15,7 +15,8 @@ class CubismEngine final : public AvatarEngine {
     std::unique_ptr<Model> model;
     int width = 1;
     int height = 1;
-public:
+
+  public:
     CubismEngine() {
         options.LogFunction = ToolFunctions::PrintMessage;
         options.LoggingLevel = CubismLoggingLevel;
@@ -32,11 +33,11 @@ public:
         CubismFramework::CleanUp();
     }
 
-    bool load(const std::string& name) override {
+    bool load(const std::string& name, const Commit& commit) override {
         auto candidate = std::make_unique<Model>();
         const auto dir = RESOURCE_ROOT_DIR + name + "/";
-        if (!candidate->LoadAssets(dir.c_str(), (name + ".model3.json").c_str(), width, height))
-            return false;
+        if (!candidate->LoadAssets(dir.c_str(), (name + ".model3.json").c_str(), width, height)) return false;
+        if (commit && !commit()) return false;
         model = std::move(candidate);
         return true;
     }
@@ -84,8 +85,6 @@ public:
             model->StartRandomMotion(ModelParameters::MotionGroupTapBody, ModelParameters::PriorityNormal);
     }
 };
-}
+} // namespace
 
-std::unique_ptr<AvatarEngine> createCubismEngine() {
-    return std::make_unique<CubismEngine>();
-}
+std::unique_ptr<AvatarEngine> createCubismEngine() { return std::make_unique<CubismEngine>(); }

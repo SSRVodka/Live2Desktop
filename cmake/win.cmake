@@ -13,7 +13,7 @@ elseif(MSVC_VERSION GREATER_EQUAL 1920 AND MSVC_VERSION LESS 1930)
   # Visual Studio 2019
   set(COMPILER 142)
   message(STATUS "Visual Studio 2019 detected.")
-elseif(MSVC_VERSION GREATER_EQUAL 1930 AND MSVC_VERSION LESS 1940)
+elseif(MSVC_VERSION GREATER_EQUAL 1930 AND MSVC_VERSION LESS 1950)
   # Visual Studio 2022
   set(COMPILER 143)
   message(STATUS "Visual Studio 2022 detected.")
@@ -26,7 +26,7 @@ endif()
 # Set project properties.
 set_target_properties(${APP_NAME} PROPERTIES
     VS_DEBUGGER_WORKING_DIRECTORY
-    ${PROJECT_BINARY_DIR}/bin/${APP_NAME}/${CMAKE_CFG_INTDIR}
+    "$<TARGET_FILE_DIR:${APP_NAME}>"
 )
 if (${CMAKE_BUILD_TYPE} STREQUAL "Release")
     set_property(TARGET ${APP_NAME} PROPERTY WIN32_EXECUTABLE true)
@@ -60,7 +60,7 @@ else()
     set(CORE_LIB_PREFIX ${CORE_PATH}/lib/${OS}/${ARCH}/${COMPILER})
     set_target_properties(Live2DCubismCore
       PROPERTIES
-        IMPORTED_IMPLIB
+        IMPORTED_LOCATION_DEBUG
         ${CORE_LIB_PREFIX}/Live2DCubismCore_MTd.lib
         IMPORTED_LOCATION
         ${CORE_LIB_PREFIX}/Live2DCubismCore_MT.lib

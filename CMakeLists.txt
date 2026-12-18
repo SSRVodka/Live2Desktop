@@ -127,7 +127,8 @@ endfunction(QT5_WRAP_UI_SPEC)
 
 
 # Make executable app.
-add_executable(${APP_NAME})
+add_executable(${APP_NAME} src/main.cpp icon.rc)
+add_library(desktop STATIC)
 
 
 # ----------- Build Modules -------------
@@ -171,16 +172,13 @@ set(MOC_HEADERS
 )
 
 set(MAIN_SRC
-  src/main.cpp
   src/modules/chat/mcpRuntime.cpp
   src/modules/sessionAdapter.cpp
 
-  icon.rc
 
   src/drivers/allocator.cpp
   src/drivers/cubismEngine.cpp
   src/drivers/model.cpp
-  src/drivers/modelParameters.cpp
   src/drivers/textureManager.cpp
   src/drivers/tools.cpp
   src/gui/animeWidget.cpp
@@ -210,24 +208,23 @@ QT5_WRAP_UI_SPEC(UICd_FORMS "${FORM_SRC}" ${GENERATED_UI_FILES_DIR})
 QT5_ADD_RESOURCES(RCCd_SRC ${QCC_QRC})
 
 # Include the intermediate headers.
-target_include_directories(${APP_NAME} PUBLIC ${GENERATED_UI_FILES_DIR})
-target_include_directories(${APP_NAME} PUBLIC ${PROJECT_SOURCE_DIR}/src)
+target_include_directories(desktop PUBLIC ${GENERATED_UI_FILES_DIR})
+target_include_directories(desktop PUBLIC ${PROJECT_SOURCE_DIR}/src)
 
-target_sources(${APP_NAME}
-  PUBLIC
+target_sources(${APP_NAME} PRIVATE ${RCCd_SRC})
+target_sources(desktop
+  PRIVATE
     ${MAIN_SRC}
     ${MOCd_HEADERS}
     ${UICd_FORMS}
     ${MOC_HEADERS}
     ${MAIN_HEADERS}
-    ${RCCd_SRC}
 )
 
-# Include third party libraries for all the projects (including subprojects)
-include_directories(${THIRD_PARTY_PATH})
+target_link_libraries(${APP_NAME} desktop)
 
 # Link Qt libraries
-target_link_libraries(${APP_NAME}
+target_link_libraries(desktop PUBLIC
   Qt5::Core
   Qt5::Gui
   Qt5::Widgets
@@ -235,7 +232,7 @@ target_link_libraries(${APP_NAME}
 )
 
 # Link Modules
-target_link_libraries(${APP_NAME}
+target_link_libraries(desktop PUBLIC
   application_core
   utils
   modulechat
@@ -268,7 +265,7 @@ endif()
 add_library(settings STATIC src/config/module_config.cpp src/drivers/resourceLoader.cpp)
 target_include_directories(settings PUBLIC src ${THIRD_PARTY_PATH})
 target_link_libraries(settings PUBLIC Qt5::Core)
-target_link_libraries(${APP_NAME} settings)
+target_link_libraries(desktop PUBLIC settings Framework)
 
 if(BUILD_TESTING)
   add_subdirectory(test)
