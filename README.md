@@ -4,11 +4,11 @@
 
 [简体中文](README_zh_CN.md)
 
-Talk to a Live2D desktop character by text or voice. Switch characters while a conversation is in progress, or use the interaction library in your own app.
+Talk to a Live2D desktop character by text or voice. Switch characters while a conversation is in progress, or use libagent in your own app.
 
 ## Run the desktop app
 
-Install Git, CMake 3.16+, a C++17 compiler and Qt 5.15 with Multimedia. Add Qt 5 WebSockets for live transcription. Linux needs X11 and OpenGL development files. On Windows, use MSVC and add `-DBUILD_SHARED_LIBS=OFF` to the configure command.
+Install Git, CMake 3.16+, a C++17 compiler, SQLite 3, libcurl and libyaml development files, and Qt 5.15 with Multimedia. Add Qt 5 WebSockets for live transcription. Linux needs X11 and OpenGL development files. On Windows, use MSVC and add `-DBUILD_SHARED_LIBS=OFF` to the configure command.
 
 ```sh
 git clone --recurse-submodules https://github.com/SSRVodka/Live2Desktop.git
@@ -18,26 +18,26 @@ cmake --build build --config Release --target Live2Desktop --parallel 4
 ```
 
 1. Launch `Live2Desktop` in `build/bin` (`build/bin/Release` with Visual Studio). The avatar works offline. Use the tray menu to **Switch** characters or choose **Geometry Edit** to move and resize the window. For long lists, open **Switch → All characters…** to scroll through the full catalog.
-2. Open **Service settings**. Set `enabled` to `true` for `chat`, `stt` (microphone) or `tts` (voice). Replace the sample endpoints, model names and voice with yours. For authentication, set `credential_env` to the name of an environment variable holding your key. Save and restart.
+2. Open **Service settings**. Set `enabled` to `true` under `agent.model`, `agent.physical.hearing` (microphone) or `agent.physical.speech` (voice). Replace the sample endpoints, model names and voice with yours. For authentication, set `credential_env` to the name of an environment variable holding your key. Save and restart.
 3. Open **Chat**. Type a message or click **Record** and then **Stop**. With image input enabled, press `Ctrl+O` to attach a picture. Use `/say Hello` to try voice output or `/clear` to clear the conversation.
 
-If your settings only show `schema_version`, choose **Load template**. Set `logging.event_level` to `debug` to trace streaming events in the console.
+Use **Load template** for a full example. Set `agent.logging.event_level` to `debug` to trace streaming events in the console.
 
 Press Enter to send or Shift+Enter for a new line. Open **Chat options → Appearance** to switch between Dark and Light. To create a custom theme, export one, change its name and colors in the JSON file, then import it. [Theme fields](docs/dev/configuration.md#appearance)
 
-## Embed the current library
+## Embed libagent
 
 Build the C++17 library without Qt or Live2D. Set `BUILD_SHARED_LIBS=OFF` for a static library.
 
 ```sh
-cmake -S libraries/interaction -B build-lib -DBUILD_SHARED_LIBS=ON
+cmake -S libraries/agent -B build-lib -DBUILD_SHARED_LIBS=ON
 cmake --build build-lib --config Release
 cd build-lib
 ctest -C Release --output-on-failure
 ```
 
-See how to submit a turn and receive text, images and audio through session callbacks in the [C++ example](libraries/interaction/test/interaction.cpp) or [C example](libraries/interaction/test/consumer.c).
+Open an agent with `agent::Agent::open("agent.json")`, call `openSession("main")` and use `submit()` to start a turn. Call `poll()` from your event loop. See how to submit a turn and receive text, images and audio through session callbacks in the [C++ example](libraries/agent/test/runtime.cpp) or [C example](libraries/agent/test/consumer.c).
 
 [Apache 2.0 license](LICENSE.txt). Live2D retains copyright in its SDK. The app also uses [stb](https://github.com/nothings/stb), [nlohmann/json](https://github.com/nlohmann/json) and [mcp.cpp](https://github.com/SSRVodka/mcp.cpp).
 
-[Technical documentation](docs/dev/architecture.md) | [Proposed libagent API](docs/dev/libagent.md#public-api-and-hooks)
+[Technical documentation](docs/dev/architecture.md) | [libagent API](docs/dev/libagent.md#public-api-and-hooks)

@@ -1,12 +1,12 @@
 # libagent design
 
-**Stage 10 proposal for review.** This document defines the library boundary and public API. See the [system overview](architecture.md) for desktop integration and the [current build](architecture.md#distribution-and-reuse) for runnable examples. The API and configuration examples below are proposals.
+This guide describes the [public headers](../../libraries/agent/include/agent), [desktop integration](architecture.md) and [standalone build](architecture.md#distribution-and-reuse).
 
 ## Purpose
 
 An avatar should be able to explain a diagram while drawing it, show the image as soon as it arrives and stop speaking when the user interrupts. Waiting for each output to finish before starting the next makes this interaction feel slow. The agent needs to coordinate generation, tools, speech and actions on independent timelines.
 
-We propose two deliverables. **libagent** is a reusable C++17 library that owns the agent and its sessions. **Live2Desktop** is a Qt 5 application that connects to the same public API available to any other host. It renders Live2D characters and presents the conversation.
+**libagent** is a reusable C++17 library that owns the agent and its sessions. **Live2Desktop** is a Qt 5 application that connects to the same public API available to any other host. It renders Live2D characters and presents the conversation.
 
 The agent and interaction runtime ship together. Applications extend the agent by registering model providers, tools and physical capabilities. A text-only application can run without Qt, Cubism, audio devices or a display.
 
@@ -56,16 +56,26 @@ A conversation has a durable ID. Opening it creates a live session. Each accepte
 
 ## Public API and hooks
 
-See the [event guide](interaction.md) for ordering, interruption and subscription recovery. A host uses `Agent` for setup, `Session` for commands and snapshots, and hooks to observe or influence specific operations. The extension API registers implementations with the agent. Live2Desktop uses these interfaces without reaching into the database or runtime.
+Load the [agent document](#configuration) from a C++17 host using `#include <agent/runtime.h>`.
+
+```cpp
+auto agentRuntime = agent::Agent::open("agent.json", "data");
+auto conversation = agentRuntime.openSession("main");
+auto& session = *conversation;
+```
+
+Call `session.poll()` regularly on the owner thread to advance HTTP, tools and posted commands. Keep any supplied model provider and device adapters alive until the session closes. Use `session.post(...)` from workers. The [integration example](../../libraries/agent/test/integration.cpp) exercises registration, approval and cancellation.
+
+See the [event guide](interaction.md) for ordering, interruption and subscription recovery. A host uses `Agent` for setup, `Session` for commands and snapshots, and hooks to observe or influence specific operations. Pass a model provider to `openSession` or use the built-in HTTP provider. A custom provider receives a `ModelRequest` containing the current messages, system prompt and available tool schemas. Register host tools with `Session::addTool`. Live2Desktop uses these interfaces without reaching into the database or runtime.
 
 ```cpp
 auto limit = session.hooks().before("history_search", [](agent::Request& call) {
     // Narrow the request before any access decisions.
     return agent::Decision::Allow;
 });
-auto policy = session.hooks().authorize("screenshot", [](const agent::Request&) {
+auto policy = session.hooks().before("screenshot", [](const agent::Request&) {
     return agent::Decision::RequireApproval;
-});
+}, agent::Phase::Policy);
 auto audit = session.hooks().after("screenshot", [](const agent::Outcome& result) {
     recordOutcome(result.id, result.status);
 });
@@ -75,37 +85,45 @@ auto events = session.hooks().on(agent::Kind::TextCommitted, [](const agent::Eve
 session.submit("Find our earlier notes about the diagram.");
 ```
 
-Keep each C++ registration handle alive for as long as the hook should run. Removing a required access handler while its decision is pending denies that request. The stable binary interface uses a versioned C ABI with opaque handles, fixed-width identifiers, size-tagged structures and explicit subscribe, unsubscribe and release operations. Callback views expire on return. A host copies retained data or acquires a stream handle. Qt and C++ standard library types stay within their respective modules.
+Keep each C++ registration handle alive for as long as the hook should run. Removing a required access handler while its decision is pending denies that request. The stable binary interface uses a versioned C ABI with opaque handles, fixed-width identifiers, size-tagged structures and explicit subscribe, unsubscribe and release operations. Callback views expire on return. Copy any data you keep before returning. Qt and C++ standard library types stay within their respective modules.
 
 ### Hook contracts
 
 | Hook | When | Contract |
 |---|---|---|
-| `before` | Before dispatch | Edit arguments, allow, deny or request approval. Register a read-only policy with `authorize` in the final validation phase of this hook. |
+| `before` | Before dispatch | Edit arguments, allow, deny or request approval. Register a read-only policy with `Phase::Policy` in the final validation phase of this hook. |
 | `after` | Once an attempted operation reaches a terminal outcome | Observe success, denial, failure or cancellation. A follow-up starts a separate command. |
 | `on` | Whenever a matching event occurs | Observe deltas, media, state changes or progress, including events with no paired operation. |
+
+For a gesture, `after("wave", ...)` reports the scheduling result once. A successful result includes an action ID. Subscribe with `on` to see `ActionStarted` and the terminal event, or use `after("action:wave", ...)` for just the action outcome. A denied tool never emits `ToolStarted`.
 
 All edits precede authorization, regardless of registration order. Validate the resulting arguments and freeze the target before collecting approvals. Approval for one request never applies to an edited request. Asynchronous dispatch and completion have separate operation IDs. See [workflow and access rules](interaction.md#workflow-and-access-control).
 
 ### Event contract
 
-Each event carries a stable type ID, payload version, timestamp and sequence number. Session events also identify their session. Include run, operation, message and call IDs where applicable. Agent-wide subscriptions see all matching sessions. Session subscriptions see one. Filter by category or event type. Ordering is per session, including when a callback submits another command.
+The [C event view](../../libraries/agent/include/agent/agent.h) carries a type, ABI version, timestamp, session ID, sequence, run and operation IDs. The table groups the corresponding [C++ kinds](../../libraries/agent/include/agent/session.h). Agent subscriptions cover every associated session. A session subscription sees only that conversation.
 
 | Category | Representative public events |
 |---|---|
-| Agent and session | `agent.started`, `agent.error`, `session.created`, `session.resumed`, `session.closed` |
-| Run | `run.started`, `run.completed`, `run.failed`, `run.cancelled` |
-| Message | `message.created`, `message.delta`, `message.committed`, `message.completed` |
-| Context and skills | `context.compacting`, `context.compacted`, `skill.activated`, `skill.deactivated` |
-| Tools and actions | `tool.started`, `tool.progress`, `tool.completed`, `tool.failed`, `action.started`, `action.completed`, `action.cancelled`, `action.failed` |
-| Speech and listening | `speech.started`, `speech.progress`, `speech.completed`, `speech.interrupted`, `listen.started`, `listen.stopped`, `transcript.partial`, `transcript.final` |
-| Media | `image.available`, `audio.available` |
+| Delivery and decisions | `Overflow`, `ApprovalRequested` |
+| Run | `RunStarted`, `RunCompleted`, `RunFailed`, `RunCancelled` |
+| Message | `TextDelta`, `TextCommitted` |
+| Context and skills | `Compacting`, `Compacted`, `SkillActivated`, `SkillDeactivated` |
+| Tools and actions | `ToolStarted`, `ToolCompleted`, `ToolFailed`, `ActionStarted`, `ActionCompleted`, `ActionCancelled`, `ActionFailed` |
+| Speech and listening | `SynthesisStarted`, `PlaybackStarted`, `PlaybackStopped`, `PlaybackDrained`, `CaptureStarted`, `CaptureStopped`, `SpeechStarted`, `SpeechStopped`, `TranscriptPartial`, `TranscriptFinal` |
+| Media and errors | `Image`, `Audio`, `Failure` |
 
-- Treat deltas as provisional display updates. Each committed span identifies a range of the same message. A UI reconciles it with displayed deltas. A subscriber that only needs committed text can consume the spans directly.
-- Use a snapshot and its sequence number when attaching to an open session. Apply only later events. Keep media bytes in bounded streams. Coalesce progress updates for slow observers. On queue overflow, signal a gap and let the host resynchronize from a snapshot and its sequence number. Filtered events alone do not signal a gap.
+- Display deltas in the active reply. Committed spans are speakable text from that same reply. Appending both to the UI duplicates text.
+- Use a snapshot and its sequence number when attaching to an open session. Apply only later events. Keep media bytes in bounded streams. On queue overflow, signal a gap and let the host resynchronize from a snapshot and its sequence number. Filtered events alone do not signal a gap.
 - Unsubscribing prevents new callbacks from starting. A callback can unsubscribe itself. Closing a session invalidates outstanding operations and drains in-flight callbacks before host data is released.
 - Preserve field meanings and event IDs across compatible releases. Consumers skip unknown events and trailing fields. Test the published C header with an independently built consumer.
 - Event subscribers may receive user content. Diagnostic logs record event names, severity and correlation IDs only. Keep credentials, reasoning, raw errors, tool arguments and media out of logs. The host chooses the output destination and filters by `off`, `error`, `warn`, `info` or `debug`.
+
+### C subscriptions
+
+Create an agent with `ia_create` and use `ia_open_session` to associate a callback-driven session with it. Pass exactly one scope to `ia_subscribe`. Set `ia_hook.size` to `sizeof(ia_hook)` and `version` to `IA_VERSION`. Set the phase to `IA_BEFORE` for edits, `IA_POLICY` for final checks, `IA_AFTER` for outcomes or `IA_ON` for events. A callback may replace arguments only with a valid `ia_edit` handle. An empty name selects every operation and `IA_ALL_EVENTS` selects every event.
+
+Drive the session with `ia_poll` on its owner thread. Use `ia_unsubscribe` to release each registration, `ia_close` for the session and `ia_release` for the agent. The [C example](../../libraries/agent/test/consumer.c) shows both scopes. Configuration files, SQLite sessions and native tool registration are exposed by the C++ API.
 
 ## Speech, listening and physical tools
 
@@ -147,7 +165,7 @@ On interruption, invalidate the relevant run and playback IDs, discard queued sp
 
 ## History and context compaction
 
-Keep three representations of a conversation. SQLite stores the original messages, timestamps, tool calls, results and checkpoints. Media files have stable attachment IDs and MIME types. The chat view pages through display records. The context manager builds a smaller input for the model.
+Keep three representations of a conversation. SQLite stores the original messages, timestamps, tool calls, results and checkpoints. Media files have stable attachment IDs and MIME types. The session restores records in memory. Hosts can read up to 200 messages per page, using the first ID in a page as the exclusive upper bound for the next read. The context manager builds a smaller input for the model.
 
 ```mermaid
 flowchart TB
@@ -163,12 +181,12 @@ flowchart TB
     History --> Search["history_search and transcript pages"]
 ```
 
-1. Reserve output capacity first. Estimate the remaining input with a model-specific counter when available. Include active skills, tool schemas, attachments and the next input.
-2. At the threshold, summarize a group of older completed turns toward a lower target. Preserve decisions, facts, preferences, unfinished tasks and references to original records. Keep recent turns verbatim where space permits. Never split a pending tool exchange.
-3. Commit the checkpoint atomically. Reuse the same prompt, checkpoint and tool ordering between compactions to preserve a stable request prefix. Track provider cache hit and miss counts when available.
+1. Reserve output capacity first. Estimate tokens from UTF-8 byte counts, with a higher weight for non-ASCII bytes and a fixed allowance per image. Include active skills, tool schemas and the next input. This estimate can differ from the provider’s tokenizer.
+2. At the threshold, build a bounded extractive checkpoint from older complete turns. Each excerpt carries a message ID for `history_search`. Keep recent turns verbatim where space permits and preserve the active tool exchange.
+3. Commit the checkpoint atomically. Reuse the prompt, checkpoint and tool ordering between compactions to preserve a stable request prefix.
 4. If compaction fails, retain the previous checkpoint and all originals. Retry with the existing context only if it fits. Otherwise report a context limit error. An explicit `/compact` uses the same procedure.
 
-The provider adapter controls replay of protocol-specific fields. Omit obsolete tool details where the protocol permits. Preserve required continuation data across requests, including a provider's required reasoning fields. Keep it separate from display records, retrieval, speech and logs. Compact only at a boundary the provider can resume from.
+The built-in provider keeps tool exchanges and required reasoning fields together during a turn. Later turns use the final answer. Provider continuation data is stored separately from display records and excluded from retrieval, speech and logs.
 
 The chat view updates one row per tool call ID, including its status, result and associated images. Merge live events with saved rows by stable IDs. Reopening the window or restoring a conversation reads history without repeating requests or tool effects.
 
@@ -181,7 +199,7 @@ Load system prompt files in declaration order, then append inline instructions. 
 Use the [Agent Skills format](https://agentskills.io/specification). Each skill directory contains a `SKILL.md` file with YAML frontmatter and Markdown instructions. Optional `references/`, `assets/` and `scripts/` directories hold supporting files.
 
 1. **Discover.** Scan configured directories. Validate the name and description, report malformed or duplicate entries and advertise only metadata.
-2. **Activate.** An explicit user selection or a model request loads the selected instructions. Emit `skill.activated` once and count the instructions against the context budget.
+2. **Activate.** An explicit `/skill-name` prefix or a model request through `activate_skill` loads the selected instructions. Emit `skill.activated` once and count the instructions against the context budget.
 3. **Use resources.** Read referenced files relative to the skill directory as needed. A bundled script can run only through an enabled execution tool and its normal policy checks.
 4. **Release.** When the task ends, emit `skill.deactivated` and stop injecting its instructions into later requests. Preserve the conversation records.
 
@@ -220,7 +238,7 @@ Resolve the agent file relative to the host settings file. Resolve prompt and sk
 
 ### Example agent.json
 
-This example assumes a local chat service, an existing prompt file and a skills directory. The proposed starter template keeps external services disabled. The numbers below are initial tuning suggestions. Compaction ratios apply to the input budget after reserving output tokens.
+This example assumes a local chat service, an existing prompt file and a skills directory. The starter template keeps external services disabled. The numbers below are initial tuning suggestions. Compaction ratios apply to the input budget after reserving output tokens.
 
 ```json
 {
@@ -273,8 +291,8 @@ This example assumes a local chat service, an existing prompt file and a skills 
 
 With this example, enabling `physical.speech.enabled` starts automatic speech on the next committed answer. Set `auto_speak` to `false` for manual playback only. Set `physical.hearing.enabled` to `true` to allow user-triggered recording. The two directions are independent.
 
-## Review decisions
+## Implementation decisions
 
 - **Hook policy.** Workflow hooks prepare a typed request. Access hooks evaluate that exact request and can pause it for host approval. Observers receive the outcome.
-- **Storage.** SQLite and separate attachment files are the proposed persistence mechanism. The host chooses the data location.
+- **Storage.** SQLite and separate attachment files are the persistence mechanism. The host chooses the data location.
 - **Scope.** The first release covers speech, user-triggered listening and a generic asynchronous action contract. Hosts can supply future motion and rendering implementations.

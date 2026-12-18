@@ -1,6 +1,6 @@
 # Sessions, events and public hooks
 
-This is the Stage 10 event contract for [libagent](libagent.md#public-api-and-hooks). The [current build](architecture.md#distribution-and-reuse) has a smaller callback API. The names below describe the proposed public events.
+See [libagent](libagent.md#public-api-and-hooks) for examples of the C++ hooks and their C equivalents. The dotted names in diagrams and examples describe event families. Use the public `Kind` enum or the `IA_*` constants in code.
 
 ## Ownership
 
@@ -48,7 +48,7 @@ The session executor serializes transitions. It checks the operation ID and phas
 
 ### Workflow and access control
 
-Suppose a user asks the agent to capture a diagram and send it to a model for analysis. A desktop workflow can narrow the capture to the selected window. The host can ask for approval to capture that window and separately decide whether the image may leave the device. Approving capture alone grants no authority to transmit the image.
+Suppose a user asks the agent to capture a diagram and send it to a model for analysis. A host with a window-specific capture tool can narrow the request to the selected window. The built-in Linux capture tool takes a full screenshot. The host can ask for approval to capture that window and separately decide whether the image may leave the device. Approving capture alone grants no authority to transmit the image.
 
 1. **Identify the caller.** The host supplies the caller, session and permitted operations. Check tool availability and baseline permissions on every invocation, including direct calls, MCP calls and commands triggered by skills. A model or skill cannot assert the caller's identity.
 2. **Apply edits.** Run agent-wide `before` edits before session edits, in registration order within each scope. Each sees the preceding draft. Only declared fields can change. Changing the operation or caller requires a new command. Stop if a required hook fails or times out.
@@ -60,16 +60,18 @@ A tool that schedules a physical action must also satisfy the action's policy. D
 
 The host decides which callers may subscribe to a session and which fields they may read. Apply visibility rules to subscriptions, snapshots, history reads and attachment access. Before adding an attachment to a model request, check permission to share that attachment with the selected destination. An event filter selects among already authorized events. A trusted in-process hook runs with host privileges, so these controls govern operations routed through libagent.
 
+Use `Session::setAttachmentPolicy` to filter attachments by message and destination before each model request. The default allows supported media. Only give session handles to trusted callers. A host can register a read-only `before` hook with `Phase::Policy`, then answer `ApprovalRequested` with `approve(id, allow)` on the session owner. The default decision timeout is 30 seconds.
+
 The checks follow OWASP guidance on [per-request authorization](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html) and [binding approval to the operation being executed](https://cheatsheetseries.owasp.org/cheatsheets/Transaction_Authorization_Cheat_Sheet.html).
 
 ### Public subscriptions
 
-1. Subscribe at agent scope for matching events across sessions, or at session scope for one conversation. Filter by category or event type. Keep the subscription handle alive.
+1. Subscribe at agent scope for matching events across sessions, or at session scope for one conversation. Filter by event type. Keep the subscription handle alive.
 2. Attach before reading the snapshot. Buffer live events until the snapshot and its sequence number arrive. Apply later updates by stable message, call and action ID. Merge older history pages without replacing newer state.
-3. Deliver in order within each session. A bounded queue may coalesce progress. A filtered sequence can skip numbers, so use an explicit overflow notification to trigger snapshot recovery.
-4. Unsubscribe to prevent new callbacks. An observer can detach itself. Closing the session invalidates producers and waits for in-flight callbacks before releasing their data. A close requested from a callback finishes after that callback returns.
+3. Deliver in order within each session. At 256 queued notifications the observer receives `Overflow`. Read `state()` and `sequence()` on the owner thread to resynchronize. Terminal `after` outcomes remain deliverable. A filtered sequence can skip numbers, so use an explicit overflow notification to trigger snapshot recovery.
+4. Unsubscribe to prevent new callbacks. An observer can detach itself. Closing the session invalidates producers and waits for in-flight callbacks before releasing their data. Close on the owner thread. The C API returns `IA_BUSY` when a callback attempts to close its session.
 
-The [public hook API](libagent.md#hook-contracts) uses versioned payloads and opaque C handles. A callback can copy its data or acquire a media stream handle. Observers run outside the executor. An observer failure produces a diagnostic without ending the run.
+The [public hook API](libagent.md#hook-contracts) uses versioned payloads and opaque C handles. Copy fields before returning. Hook observers run on a session worker. Exceptions in observers are isolated. Inline host callbacks receive borrowed media frames on the owner thread and must return promptly.
 
 ### Event identities
 

@@ -1,8 +1,11 @@
 # Speech, listening and playback
 
-In the [Stage 10 design](libagent.md#speech-listening-and-physical-tools), the physical coordinator manages speech and listening inside libagent. The host owns the microphone and speaker. The model sees neither capability in its tool catalog. For a running desktop build, use the [shipped settings](configuration.md#current-desktop-build).
+[libagent](libagent.md#speech-listening-and-physical-tools) coordinates playback, capture and conversion. Live2Desktop supplies the microphone, speaker and Qt HTTP and WebSocket adapters through `SessionServices`. The model sees neither speech nor listening in its tool catalog. See [desktop settings](configuration.md#current-desktop-build).
 
 ## When speech and listening start
+
+The built-in Chat Completions transport treats streamed text as provisional while it advertises tools. A later chunk may turn the response into a tool call. With the default history tool enabled, speech therefore waits for a confirmed final answer. For phrase-by-phrase playback on this transport, disable `tools.history_search.enabled` and leave skills, MCP and other tools off. Providers that can commit text explicitly can start playback while tools run.
+
 
 | Trigger | Coordinator behavior |
 |---|---|

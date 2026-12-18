@@ -1,6 +1,6 @@
 # Live2Desktop and libagent
 
-This guide describes the proposed Stage 10 architecture. For the code available today, see [building and embedding the current library](#distribution-and-reuse) and [desktop settings](configuration.md#current-desktop-build).
+[libagent](libagent.md) runs the conversation. Live2Desktop connects it to Qt 5, Live2D and audio devices. See [building and embedding](#distribution-and-reuse) and [desktop settings](configuration.md#current-desktop-build).
 
 ## Background and purpose
 
@@ -82,7 +82,7 @@ The character, conversation and run have separate identities. Changing character
 
 The Qt 5 Widgets chat window starts at 420 by 720 logical pixels where space permits. Its geometry, theme and draft are independent of the avatar. The header shows the character name and activity. Status and service errors stay separate from the transcript.
 
-The chat view combines paged history with live updates by stable ID. Update a streaming answer in place and preserve the scroll position of a reader browsing older messages. A tool row shows the call, status, result and attachments. If an asynchronous tool starts a gesture, the row can distinguish acceptance from the final action outcome. Restoring a view never repeats tool execution.
+The chat view reads the session snapshot and updates live tool rows in place. Other hosts can request older messages with `Session::page(beforeId, limit)`. Update a streaming answer in place and preserve the scroll position of a reader browsing older messages. A tool row shows the call, status, result and attachments. If an asynchronous tool starts a gesture, the row can distinguish acceptance from the final action outcome. Restoring a view never repeats tool execution.
 
 ### Rendering
 
@@ -92,20 +92,20 @@ Prepare a replacement model before committing the selection. Keep the previous m
 
 ## Distribution and reuse
 
-### Current build
+### Standalone build
 
-The current checkout builds [the interaction library](../../libraries/interaction) separately. Its agent loop and MCP integration still compile into the desktop target. The [proposed public API](libagent.md#public-api-and-hooks) is a design for the unified library. Use the following commands and the checked-in headers for a working build.
+Build [libagent](../../libraries/agent) from a checkout with submodules. It requires SQLite 3, libcurl and libyaml development files. The library includes the model loop, MCP client integration, conversation storage, skills, tool execution, audio conversion and [hooks](libagent.md#public-api-and-hooks).
 
 ```sh
-cmake -S libraries/interaction -B build-lib -DBUILD_SHARED_LIBS=ON
+cmake -S libraries/agent -B build-lib -DBUILD_SHARED_LIBS=ON
 cmake --build build-lib --config Release
 cmake -E chdir build-lib ctest -C Release --output-on-failure
 cmake --install build-lib --prefix ./install --config Release
 ```
 
-Set `INTERACTION_AUDIO=OFF` to omit PCM conversion and `INTERACTION_OPENAI=OFF` to omit the codecs and their nlohmann/json dependency. Consumers can use `find_package(interaction CONFIG REQUIRED)` and link the `interaction` target. Set `CMAKE_PREFIX_PATH` to the install prefix.
+Set `AGENT_AUDIO=OFF` to omit PCM conversion in standalone builds. Consumers use `find_package(agent CONFIG REQUIRED)` and link the `agent` target. Set `CMAKE_PREFIX_PATH` to the install prefix.
 
-The [C consumer](../../libraries/interaction/test/consumer.c) checks the ABI version and demonstrates callback and buffer ownership. Release copied answers with `ia_free` and call `ia_close` outside callbacks after detaching producers. The [C++ example](../../libraries/interaction/test/interaction.cpp) exercises streams, events, tools and cancellation.
+The [C consumer](../../libraries/agent/test/consumer.c) checks the ABI version and demonstrates callback and buffer ownership. Release copied answers with `ia_free` and call `ia_close` outside callbacks after detaching producers. The [C++ example](../../libraries/agent/test/runtime.cpp) exercises streams, events, tools and cancellation.
 
 ### Desktop packaging
 
