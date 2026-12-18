@@ -49,8 +49,9 @@ bool AnimeWidget::startLipSync(const std::string& path) { return speech.Start(pa
 
 void AnimeWidget::paintGL() {
     const float elapsed = clock.restart() / 1000.f;
-    speech.Update(elapsed);
-    engine->draw(qMin(elapsed, 0.1f), speech.GetRms());
+    std::optional<float> amplitude;
+    if (speech.Update(elapsed)) amplitude = speech.GetRms();
+    engine->draw(qMin(elapsed, 0.1f), amplitude);
 }
 
 void AnimeWidget::resizeGL(int w, int h) {

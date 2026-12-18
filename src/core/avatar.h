@@ -1,6 +1,7 @@
 #pragma once
 #include <string>
 #include <functional>
+#include <optional>
 
 struct AvatarCapabilities {
     bool expressions = false;
@@ -16,7 +17,8 @@ public:
     virtual bool load(const std::string& name, const Commit& commit = {}) = 0;
     virtual AvatarCapabilities capabilities() const = 0;
     virtual void resize(int pixelWidth, int pixelHeight) = 0;
-    virtual void draw(float seconds, float speechRms) = 0;
+    // A silent playback frame has value zero. No value leaves the engine free to use motion audio.
+    virtual void draw(float seconds, std::optional<float> speechRms) = 0;
     virtual void look(float x, float y) = 0;
     virtual void tap() = 0;
 };

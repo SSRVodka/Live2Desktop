@@ -82,7 +82,7 @@ AvatarCapabilities Model::capabilities() const {
 
 float Model::Speech::GetParameter() {
     // CubismLipSyncUpdater applies a fixed weight of 0.8.
-    return std::max(amplitude, motion.GetRms()) * (LIP_SYNC_RMS_WEIGHT / 0.8f);
+    return amplitude.value_or(motion.GetRms()) * (LIP_SYNC_RMS_WEIGHT / 0.8f);
 }
 
 bool Model::SetupModel(ICubismModelSetting* setting) {
@@ -314,7 +314,8 @@ void Model::ReleaseExpressions() {
     _expressions.Clear();
 }
 
-void Model::Update(float deltaTimeSeconds, float speechRms) {
+void Model::Update(float deltaTimeSeconds, std::optional<float> speechRms) {
+    if (speechRms && !speech.amplitude) speech.motion = {};
     speech.amplitude = speechRms;
     _motionUpdated = false;
     _model->LoadParameters(); /* Load last saved state. */
@@ -342,7 +343,7 @@ void Model::StartRandomMotion(const csmChar* group, csmInt32 priority) {
     if (!motion || !_motionManager->ReserveMotion(priority)) return;
 
     csmString voice = _modelSetting->GetMotionSoundFileName(group, no);
-    if (voice.GetLength() > 0) speech.motion.Start((_modelHomeDir + voice).GetRawString());
+    if (!speech.amplitude && voice.GetLength() > 0) speech.motion.Start((_modelHomeDir + voice).GetRawString());
     _motionManager->StartMotionPriority(motion, false, priority);
 }
 

@@ -12,7 +12,7 @@
 
 struct FakeAvatar final : AvatarEngine {
     std::string name;
-    float rms = 0;
+    std::optional<float> rms;
     bool load(const std::string& next, const Commit& commit) override {
         if (commit && !commit()) return false;
         name = next;
@@ -20,7 +20,7 @@ struct FakeAvatar final : AvatarEngine {
     }
     AvatarCapabilities capabilities() const override { return {}; }
     void resize(int, int) override {}
-    void draw(float, float amplitude) override { rms = amplitude; }
+    void draw(float, std::optional<float> amplitude) override { rms = amplitude; }
     void look(float, float) override {}
     void tap() override {}
 };

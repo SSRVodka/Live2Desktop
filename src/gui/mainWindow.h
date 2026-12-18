@@ -14,8 +14,8 @@
 #include <QSystemTrayIcon>
 #include "ui_mainWindow.h"
 #include "drivers/resourceLoader.h"
-class SessionAdapter;
 #include "utils/platformWindowManager.h"
+class SessionAdapter;
 
 class mainWindow : public QMainWindow, public Ui::mainWindow {
     Q_OBJECT

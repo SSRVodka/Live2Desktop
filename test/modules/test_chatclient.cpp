@@ -45,7 +45,12 @@ int main(int argc, char** argv) {
         QObject::connect(peer, &QTcpSocket::readyRead, peer, [&, peer] {
             if (hold) return;
             request += peer->readAll();
-            if (!request.contains("\r\n\r\n")) return;
+            const auto end = request.indexOf("\r\n\r\n");
+            if (end < 0) return;
+            const QByteArray key = "Content-Length: ";
+            const int pos = request.indexOf(key) + key.size();
+            const int length = request.mid(pos, request.indexOf("\r\n", pos) - pos).toInt();
+            if (request.size() < end + 4 + length) return;
             const auto start = "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " +
                                QByteArray::number(payload.size()) + "\r\n\r\n";
             peer->write(start + payload.left(17));

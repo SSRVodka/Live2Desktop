@@ -52,7 +52,7 @@ class CubismEngine final : public AvatarEngine {
         if (model) model->SetRenderTargetSize(width, height);
     }
 
-    void draw(float seconds, float speechRms) override {
+    void draw(float seconds, std::optional<float> speechRms) override {
         APP_CALL_GLFUNC glViewport(0, 0, width, height);
         APP_CALL_GLFUNC glClearColor(0, 0, 0, 0);
         APP_CALL_GLFUNC glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);

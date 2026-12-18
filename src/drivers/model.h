@@ -24,7 +24,7 @@ class Model final : public Csm::CubismUserModel {
     ~Model() override;
     bool LoadAssets(const char* dir, const char* fileName, int width, int height);
     AvatarCapabilities capabilities() const;
-    void Update(float seconds, float speechRms);
+    void Update(float seconds, std::optional<float> speechRms);
     void Draw(Csm::CubismMatrix44& matrix);
     void StartRandomMotion(const Csm::csmChar* group, Csm::csmInt32 priority);
     void SetRandomExpression();
@@ -57,7 +57,7 @@ class Model final : public Csm::CubismUserModel {
     TextureManager textures;
     struct Speech : Csm::IParameterProvider {
         WavFileHandler motion;
-        float amplitude = 0;
+        std::optional<float> amplitude;
         bool Update(float seconds) override { return motion.Update(seconds); }
         float GetParameter() override;
     } speech;

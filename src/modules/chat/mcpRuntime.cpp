@@ -58,7 +58,9 @@ std::vector<mcp::tool> McpRuntime::tools() const {
 }
 
 std::string McpRuntime::call(const std::string& name, const std::string& arguments) {
-    const auto client = clients.at(name);
+    const auto found = clients.find(name);
+    if (found == clients.end()) return "Tool failed: unknown tool " + name;
+    const auto& client = found->second;
     const auto result = client->call_tool(name, mcp::json::parse(arguments));
     return result.value("content", mcp::json::array()).dump();
 }
