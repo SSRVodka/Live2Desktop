@@ -42,7 +42,7 @@ flowchart TB
 |---|---|
 | Agent | Configuration, shared resources, extension registration and opening or resuming conversations |
 | Session and runtime | One conversation, input validation, run lifecycle, model requests, tool continuation, interruption and cancellation |
-| Event system | Typed observations, interception decisions, sequencing, subscription lifetime and diagnostic logging |
+| Event system | Workflow customization, authorization, ordered observations, subscription lifetime and diagnostic logging |
 | Streams | Bounded media queues, ordering, backpressure, audio conversion and playback timing |
 | Context and prompts | Ordered system instructions, token budgets, context checkpoints and the model input for each request |
 | History | Original messages, attachment references, tool records, search and paged transcript reads |
@@ -66,26 +66,32 @@ auto messages = session.on<MessageCommitted>([](const auto& event) {
     queueTextForDisplay(event.messageId, event.text);
 });
 
-auto policy = agent.before<ToolInvocation>([](const auto& request) {
-    return request.name == "shell" ? Decision::Deny : Decision::Allow;
+auto workflow = session.prepare<HistorySearch>([](const auto& request) {
+    return request.limit > 5 ? request.withLimit(5) : request;
 });
 
-session.submit("Explain the diagram while you draw it.");
+auto policy = agent.before<ToolInvocation>([](const auto& request) {
+    return request.name == "screenshot" ? Decision::RequireApproval : Decision::Allow;
+});
+
+session.submit("Find our earlier notes about the diagram.");
 ```
 
-The C++ subscription objects stay alive for as long as the host wants callbacks. The stable binary interface uses a versioned C ABI with opaque handles, fixed-width identifiers, size-tagged structures and explicit subscribe, unsubscribe and release operations. Callback views expire on return. A host copies retained data or acquires a stream handle. Qt and C++ standard library types stay within their respective modules.
+Keep each C++ registration handle alive for as long as the hook should run. Removing a required access handler while its decision is pending denies that request. The stable binary interface uses a versioned C ABI with opaque handles, fixed-width identifiers, size-tagged structures and explicit subscribe, unsubscribe and release operations. Callback views expire on return. A host copies retained data or acquires a stream handle. Qt and C++ standard library types stay within their respective modules.
 
-### Two hook contracts
+### Hook contracts
 
-| | Observation | Interception |
+Hosts can tailor how a task proceeds, control access to an operation and observe the outcome. Each registration has a distinct role.
+
+| Hook | Receives | May return or do |
 |---|---|---|
-| When | After the runtime records a state transition | Before a supported operation starts |
-| Examples | Display a delta, animate speech, update a tool row | Allow or deny a tool invocation or physical action |
-| Result | Read-only event | Explicit decision, with no arbitrary mutation |
-| Execution | Ordered, bounded delivery outside the session executor | The affected operation waits for a decision. Other work continues. |
-| Failure | Isolate the observer and report a diagnostic | Deny on rejection, timeout or callback failure |
+| `prepare<T>` | A typed draft before execution | Keep the draft, adjust permitted fields or stop this step. For example, limit a history search to five matches. |
+| `before<T>` | The final validated request and trusted caller context | Allow, deny or require host approval. A policy can narrow existing permissions. |
+| `on<T>` | An immutable event after a state transition | Update a view or enqueue a separate command. Each new command goes through its own checks. |
 
-Check registration, availability and arguments before consulting hooks. With no interceptor, the configured policy applies. Where several interceptors apply, any denial wins. A hook cannot enable a disabled tool. Cancellation while a decision is pending invalidates the request. A late approval cannot start it.
+In the example, the session limits search results. The agent-wide policy requires confirmation if an enabled screenshot tool is requested. With screenshots disabled, the request stops before the host sees a confirmation prompt.
+
+The [workflow and access rules](interaction.md#workflow-and-access-control) define ordering, approval lifetime and failure behavior. The initial customization points cover tool invocations and physical actions. Access checks also protect reads and disclosure of stored content. Critical workflow steps use the runtime's command path so a slow observer or a missed progress event cannot skip a required check.
 
 ### Event contract
 
@@ -275,6 +281,6 @@ With this example, enabling `physical.speech.enabled` starts automatic speech on
 
 ## Review decisions
 
-- **Hook policy.** The proposal starts with read-only events and allow or deny decisions for tools and physical actions. A registered handler that fails or times out causes the pending request to be denied.
+- **Hook policy.** Workflow hooks prepare a typed request. Access hooks evaluate that exact request and can pause it for host approval. Observers receive the outcome.
 - **Storage.** SQLite and separate attachment files are the proposed persistence mechanism. The host chooses the data location.
 - **Scope.** The first release covers speech, user-triggered listening and a generic asynchronous action contract. Hosts can supply future motion and rendering implementations.
