@@ -85,7 +85,7 @@ Direct keys are stored in plain text. Use the personal file shown in **Service s
 
 ## Current desktop build
 
-Open **Service settings** in the tray. The editor displays the personal settings path. On first use, the desktop reads an [embedded template](../../config/settings.json). Saving creates the personal file. **Load template** restores the example in the editor and supports Undo. Save and restart to apply changes.
+Open **Service settings** in the tray. The editor displays the personal settings path. At startup, the desktop creates a missing `settings.json` from the [embedded template](../../config/settings.json). Existing files are left untouched. **Load template** restores the example in the editor and supports Undo. Save and restart to apply changes.
 
 Under `agent`, enable `model`, `physical.hearing` or `physical.speech`. Enter the corresponding service endpoints, model names and voice. Use `model.extra_body` for provider parameters, `prompt.files` and `prompt.text` for system instructions, and `logging.event_level` for diagnostics. Use `/compact` to update the checkpoint or `/clear` to erase this conversation.
 

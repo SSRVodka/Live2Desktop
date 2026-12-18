@@ -96,9 +96,13 @@ int main(int argc, char** argv) {
     CHECK(paths::dataDir() == temp.filePath("data/" + app.applicationName()));
 #endif
     QString warning;
+    CHECK(!QFile::exists(settings::path()));
     auto initial = settings::load(warning);
     CHECK(!initial.llm && !initial.stt && !initial.tts && !initial.enableMcp && warning.isEmpty());
-    CHECK(initial.eventLevel == agent::EventLevel::Info && !QFile::exists(settings::path()));
+    CHECK(initial.eventLevel == agent::EventLevel::Info && QFile::exists(settings::path()));
+#ifdef Q_OS_UNIX
+    CHECK(!(QFile::permissions(settings::path()) & (QFileDevice::ReadGroup | QFileDevice::ReadOther)));
+#endif
     const auto starter = settings::read();
     auto defaults = nlohmann::json::parse(starter.toStdString());
     auto& local = defaults.at("agent");
@@ -118,9 +122,6 @@ int main(int argc, char** argv) {
 
     const QString minimal = R"({"schema_version":1,"agent":{}})";
     settings::save(minimal);
-#ifdef Q_OS_UNIX
-    CHECK(!(QFile::permissions(settings::path()) & (QFileDevice::ReadGroup | QFileDevice::ReadOther)));
-#endif
     bool loaded = false, undone = false;
     QTimer::singleShot(0, [&] {
         auto* dialog = qobject_cast<QDialog*>(app.activeModalWidget());
@@ -150,6 +151,8 @@ int main(int argc, char** argv) {
 #ifdef Q_OS_LINUX
     auto originalFile = settings::path();
     qputenv("XDG_CONFIG_HOME", originalFile.toUtf8());
+    auto fallback = settings::load(warning);
+    CHECK(!warning.isEmpty() && !fallback.skillRoots.empty() && !fallback.llm);
     try {
         settings::save(R"({"schema_version":1,"agent":{}})");
         CHECK(false);

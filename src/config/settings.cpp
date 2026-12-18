@@ -41,6 +41,8 @@ ModuleConfig load(QString& warning) {
     try {
         settings = ModuleConfig::parse(read().toStdString(),
                                        std::filesystem::u8path(paths::configDir().toStdString()));
+        if (!QFile::exists(path()))
+            save(starterSettings());
         for (auto& error : settings.resolveCredentials())
             warning += QString::fromStdString(error) + "\n";
     } catch (const std::exception& e) {
