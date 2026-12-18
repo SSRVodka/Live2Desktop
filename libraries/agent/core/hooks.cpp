@@ -46,6 +46,7 @@ struct Hooks::State {
     std::deque<std::function<void()>> queue;
     std::thread worker;
     bool closing = false, working = false, gap = false;
+    size_t eventBytes = 0;
     std::vector<Slot> snapshot() {
         auto list = parent ? parent->snapshot() : std::vector<Slot>{};
         std::lock_guard lock(mutex);
@@ -145,7 +146,8 @@ Decision Hooks::evaluate(Request& r, Phase phase) const {
         } catch (...) {
             return Decision::Deny;
         }
-        if (d == Decision::Deny || (phase == Phase::Policy && r.arguments != old))
+        if ((d != Decision::Allow && d != Decision::RequireApproval) ||
+            (phase == Phase::Policy && r.arguments != old))
             return Decision::Deny;
         if (d == Decision::RequireApproval)
             result = d;
@@ -177,18 +179,20 @@ void Hooks::publish(const Event& e) {
     std::lock_guard lock(state->mutex);
     if (state->gap)
         return;
-    const bool overflow = state->queue.size() >= 256;
+    const bool overflow =
+        state->queue.size() >= 256 || e.payload.size() + state->eventBytes > 8 * 1024 * 1024;
     state->gap = overflow;
-    Event copy = e;
+    Event copy = overflow ? Event{Kind::Overflow, e.operation, e.sequence, {},          e.run,
+                                  nullptr,        e.session,   {},         e.timestamp, e.parent}
+                          : e;
+    state->eventBytes += copy.payload.size();
     copy.frame = nullptr; // Raw frames only live on the media path.
-    if (overflow) {
-        copy.kind = Kind::Overflow;
-        copy.payload.clear();
-    }
     state->enqueue([p = state.get(), slots = std::move(slots), copy = std::move(copy), overflow] {
-        if (overflow) {
+        {
             std::lock_guard guard(p->mutex);
-            p->gap = false;
+            p->eventBytes -= copy.payload.size();
+            if (overflow)
+                p->gap = false;
         }
         for (auto& s : slots)
             if (s->on && (overflow || !s->kind || *s->kind == copy.kind))

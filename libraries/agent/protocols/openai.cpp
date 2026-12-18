@@ -59,19 +59,31 @@ std::string chatRequest(const std::vector<Message>& messages, const std::string&
     Json list = Json::array();
     if (!prompt.empty())
         list.push_back({{"role", "system"}, {"content", prompt}});
-    Message images{"user", "Tool output images"};
-    for (auto& message : messages) {
-        if (message.role == "tool")
-            images.attachments.insert(images.attachments.end(), message.attachments.begin(),
-                                      message.attachments.end());
+    // Tool responses have to stay adjacent to the calling assistant message.
+    // Attach each image to its call ID immediately after that batch.
+    Json images = Json::array();
+    auto flushImages = [&] {
+        if (images.empty())
+            return;
+        list.push_back({{"role", "user"}, {"content", std::move(images)}});
+        images = Json::array();
+    };
+    for (const auto& message : messages) {
+        if (message.role != "tool")
+            flushImages();
+        else if (!message.attachments.empty()) {
+            auto media =
+                encode({"user", "Images from tool call " + message.toolId, {}, {}, message.attachments});
+            for (auto& part : media.at("content"))
+                images.push_back(std::move(part));
+        }
         auto row = encode(message);
         auto it = continuation.find(message.id);
         if (!message.calls.empty() && it != continuation.end() && message.role == "assistant")
             row["reasoning_content"] = it->second;
         list.push_back(std::move(row));
     }
-    if (!images.attachments.empty())
-        list.push_back(encode(images));
+    flushImages();
     j["model"] = model;
     j["messages"] = std::move(list);
     if (stream)

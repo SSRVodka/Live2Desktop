@@ -60,7 +60,7 @@ A tool that schedules a physical action must also satisfy the action's policy. D
 
 The host decides which callers may subscribe to a session and which fields they may read. Apply visibility rules to subscriptions, snapshots, history reads and attachment access. Before adding an attachment to a model request, check permission to share that attachment with the selected destination. An event filter selects among already authorized events. A trusted in-process hook runs with host privileges, so these controls govern operations routed through libagent.
 
-Use `Session::setAttachmentPolicy` to filter attachments by message and destination before each model request. The default allows supported media. Only give session handles to trusted callers. A host can register a read-only `before` hook with `Phase::Policy`, then answer `ApprovalRequested` with `approve(id, allow)` on the session owner. The default decision timeout is 30 seconds.
+Use `Session::setAttachmentPolicy` to filter attachments by message and destination before each model request. The default allows supported media. Only give session handles to trusted callers. A host can register a read-only `before` hook with `Phase::Policy`, then answer `ApprovalRequested` with `approve(id, allow)` on the session owner. The default decision timeout is 30 seconds. The library checks that the display selected for capture still matches the approved request. A physical action inherits its scheduling call’s approved arguments. Its own hooks can require further approval or deny the action. Changing the arguments requires a new call.
 
 The checks follow OWASP guidance on [per-request authorization](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html) and [binding approval to the operation being executed](https://cheatsheetseries.owasp.org/cheatsheets/Transaction_Authorization_Cheat_Sheet.html).
 
@@ -68,12 +68,14 @@ The checks follow OWASP guidance on [per-request authorization](https://cheatshe
 
 1. Subscribe at agent scope for matching events across sessions, or at session scope for one conversation. Filter by event type. Keep the subscription handle alive.
 2. Attach before reading the snapshot. Buffer live events until the snapshot and its sequence number arrive. Apply later updates by stable message, call and action ID. Merge older history pages without replacing newer state.
-3. Deliver in order within each session. At 256 queued notifications the observer receives `Overflow`. Read `state()` and `sequence()` on the owner thread to resynchronize. Terminal `after` outcomes remain deliverable. A filtered sequence can skip numbers, so use an explicit overflow notification to trigger snapshot recovery.
+3. Deliver in order within each session. The next event that would exceed 256 queued notifications or 8 MiB of queued event payloads triggers `Overflow`. Read `state()` and `sequence()` on the owner thread to resynchronize. Terminal `after` outcomes remain deliverable. A filtered sequence can skip numbers, so use an explicit overflow notification to trigger snapshot recovery.
 4. Unsubscribe to prevent new callbacks. An observer can detach itself. Closing the session invalidates producers and waits for in-flight callbacks before releasing their data. Close on the owner thread. The C API returns `IA_BUSY` when a callback attempts to close its session.
 
-The [public hook API](libagent.md#hook-contracts) uses versioned payloads and opaque C handles. Copy fields before returning. Hook observers run on a session worker. Exceptions in observers are isolated. Inline host callbacks receive borrowed media frames on the owner thread and must return promptly.
+The [public hook API](libagent.md#hook-contracts) uses versioned payloads and opaque C handles. Copy fields before returning. Hook observers run on a session worker. Queue follow-up commands with `Session::post` or `ia_post`. The owner runs them when polling the session. Exceptions in observers are isolated. Inline host callbacks receive borrowed media frames on the owner thread and must return promptly.
 
 ### Event identities
+
+Operation IDs are unique across sessions in a running library instance. Use the session handle and operation ID together when answering an approval. Discard outstanding IDs on close. A physical action retains its original `run` and the scheduling tool’s ID in `parent` even if a new turn begins before it finishes. Durable message IDs belong to the conversation and survive a restart.
 
 | Event family | Identity | How the host uses it |
 |---|---|---|

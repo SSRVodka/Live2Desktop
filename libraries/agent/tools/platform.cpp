@@ -8,12 +8,22 @@
 #include <fcntl.h>
 #endif
 namespace agent {
+std::string captureDisplay() {
+    if (auto wayland = std::getenv("WAYLAND_DISPLAY"); wayland && *wayland) {
+        auto root = std::getenv("XDG_RUNTIME_DIR");
+        return std::string("wayland:") + (root ? root : "") + "/" + wayland;
+    }
+    if (auto x = std::getenv("DISPLAY"); x && *x)
+        return std::string("x11:") + x;
+    return {};
+}
 bool platformAvailable(const std::string& name) {
 #ifdef __linux__
     if (name == "shell")
         return access("/bin/sh", X_OK) == 0;
-    return std::getenv("WAYLAND_DISPLAY") ? access("/usr/bin/grim", X_OK) == 0
-                                          : std::getenv("DISPLAY") && access("/usr/bin/import", X_OK) == 0;
+    auto display = captureDisplay();
+    return !display.empty() &&
+           access(display.rfind("wayland:", 0) == 0 ? "/usr/bin/grim" : "/usr/bin/import", X_OK) == 0;
 #else
     return false;
 #endif
@@ -24,10 +34,10 @@ ToolResult platformTool(const std::string& name, const std::string& args, const 
     if (!platformAvailable(name) || stop)
         return failure;
     auto j = nlohmann::json::parse(args);
-    bool capture = name == "screenshot", wayland = std::getenv("WAYLAND_DISPLAY");
+    bool capture = name == "screenshot", wayland = captureDisplay().rfind("wayland:", 0) == 0;
     auto command = j.value("command", "");
     auto timeout = std::clamp(j.value("timeout_ms", 10000), 10, 30000);
-    if (!capture && command.empty())
+    if (!capture && (command.empty() || command.find(char(0)) != command.npos))
         return failure;
     int pipefd[2];
     if (pipe2(pipefd, O_CLOEXEC) != 0)

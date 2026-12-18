@@ -17,12 +17,14 @@ struct Request {
     const Operation id;
     const std::string session, name;
     std::string arguments;
+    const Operation run = 0, parent = 0;
 };
 struct Outcome {
     Operation id;
     std::string session, name;
     Status status;
     std::string result;
+    Operation run = 0, parent = 0;
 };
 struct HookSlot;
 class Subscription {

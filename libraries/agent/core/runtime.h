@@ -52,6 +52,7 @@ class Runtime {
         size_t index = 0;
         uint64_t revision = 0;
         Clock::time_point deadline;
+        std::string display;
         std::future<std::pair<Decision, std::string>> checks;
         std::future<ToolResult> task;
         bool waiting = false, terminal = false;
@@ -66,7 +67,7 @@ class Runtime {
     std::string definitions() const;
     std::string prompt() const;
     std::vector<Message> context(bool);
-    Operation schedule(std::string, std::string, Operation, size_t, bool);
+    Operation schedule(std::string, std::string, Operation, size_t, const Request* parent = nullptr);
     void execute(Job&);
     void complete(Job&, Status, ToolResult);
     void step(Job&);
@@ -85,5 +86,6 @@ class Runtime {
     void poll();
 };
 ToolResult platformTool(const std::string&, const std::string&, const std::atomic<bool>&);
+std::string captureDisplay();
 bool platformAvailable(const std::string&);
 } // namespace agent

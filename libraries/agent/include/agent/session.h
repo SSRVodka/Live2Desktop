@@ -5,6 +5,7 @@
 #include <chrono>
 #include <vector>
 #include <set>
+#include <string_view>
 
 namespace agent {
 struct ToolCall {
@@ -71,6 +72,7 @@ struct Event {
     const Frame* frame; // Borrowed for inline listeners only.
     std::string session, name;
     std::chrono::system_clock::time_point timestamp = std::chrono::system_clock::now();
+    Operation parent = 0;
 };
 
 // Model transports receive the current context and return output on the session executor.
@@ -143,7 +145,7 @@ class Session {
     void setAttachmentPolicy(AttachmentPolicy fn) { allowAttachments = std::move(fn); }
     Operation invoke(std::string name, std::string arguments = "{}");
     bool approve(Operation id, bool allow);
-    void cancelOperation(Operation id);
+    bool cancelOperation(Operation id);
     std::vector<Message> page(uint64_t before, size_t limit) const;
     uint64_t sequence() const { return serial; }
     const std::string& id() const { return conversation; }
@@ -185,7 +187,8 @@ class Session {
     ModelProvider* provider;
     SessionServices& services;
     SessionState data;
-    Operation next = 0, run = 0, generation = 0, recording = 0, speech = 0;
+    static Operation allocate();
+    Operation run = 0, generation = 0, recording = 0, speech = 0;
     uint64_t serial = 0, expected[3]{};
     std::deque<Listener> listeners;
     std::deque<std::function<void()>> pending;
@@ -195,7 +198,7 @@ class Session {
     bool nativeAudio = false, allowed = false, provisional = false, speechFailed = false;
     std::set<std::string> activeTools, finishedTools;
     uint64_t lastTime[3]{};
-    size_t queuedBytes[3]{};
+    size_t queuedBytes[3]{}, imageBytes = 0;
     bool submitNow(std::string, std::vector<Frame>, bool commands = true);
     void dispatch(std::function<void()>);
     void notify(Kind, Operation, std::string payload = {}, const Frame* frame = nullptr,
@@ -204,6 +207,8 @@ class Session {
     void abandon();
     bool accepts(Operation id) const;
     void ask();
+    std::string tagPrefix, privateEnd;
+    std::string displayText(std::string_view, bool final);
     void append(Operation id, const std::string& delta, bool committed);
     void commit(bool final, bool phrase = false);
     void startSpeech(std::string);

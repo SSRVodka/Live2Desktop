@@ -17,7 +17,8 @@ struct Host : ModelProvider, SessionServices {
     bool captureEnabled() const override { return true; }
     bool speechEnabled() const override { return true; }
     bool automaticCapture() const override { return automatic; }
-    Operation run = 0, playing = 0;
+    Operation run = 0, playing = 0, recording = 0;
+    void record(Operation id) override { recording = id; }
     std::vector<std::string> segments;
     Capabilities capabilities() const override { return caps; }
     void request(Operation op, const ModelRequest&) override { run = op; }
@@ -62,7 +63,10 @@ int main() {
     CHECK(!session.submit("describe", {pic}) && !host.run);
     host.caps.image = true;
     unsigned images = 0, terminal = 0;
+    std::string deltas;
     session.subscribe([&](const Event& e) {
+        if (e.kind == Kind::TextDelta)
+            deltas += e.payload;
         if (e.kind == Kind::Image)
             ++images;
         if (e.kind == Kind::RunCompleted || e.kind == Kind::RunFailed || e.kind == Kind::RunCancelled)
@@ -72,6 +76,7 @@ int main() {
     auto id = host.run;
     session.receive(id, {Modality::Text, "<thi"}, true);
     session.receive(id, {Modality::Text, "nk>private.</think>Hello. Next ", 1}, true);
+    CHECK(session.state().partial == "Hello. Next " && deltas == session.state().partial);
     CHECK(host.segments.size() == 1 && host.segments[0] == "Hello." && session.playing(host.playing));
     CHECK(session.receive(id, pic) == Flow::Accepted && images == 1);
     CHECK(session.receive(id, pic) == Flow::Duplicate);
@@ -145,14 +150,14 @@ int main() {
     Session capture(input, input);
     capture.toggleRecording(Input::Dialog);
     CHECK(capture.state().activity() == Activity::Idle);
-    capture.boundary(1, true);
+    capture.boundary(input.recording, true);
     CHECK(capture.state().activity() == Activity::Listening);
-    capture.boundary(1, false);
+    capture.boundary(input.recording, false);
     CHECK(capture.state().activity() == Activity::Thinking);
-    capture.transcript(1, "only transcribe");
+    capture.transcript(input.recording, "only transcribe");
     CHECK(capture.state().transcript == "only transcribe" && input.run == 0);
     input.caps.text = true;
     capture.toggleRecording(Input::Dialog);
-    capture.transcript(2, "/clear");
+    capture.transcript(input.recording, "/clear");
     CHECK(input.run && capture.state().history.back().text == "/clear");
 }

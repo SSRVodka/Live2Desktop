@@ -98,7 +98,7 @@ ia_status ia_open_session(ia_agent* a, const char* id, const ia_callbacks* cb, i
 ia_status ia_set_event_log(ia_session* s, int threshold, ia_log_sink sink, void* user) {
     if (!s || threshold < IA_LOG_OFF || threshold > IA_LOG_DEBUG || (threshold && !sink))
         return IA_INVALID;
-    if (s->depth)
+    if (inHook || s->depth)
         return IA_BUSY;
     return protect(s, [&] {
         if (threshold == IA_LOG_OFF)
@@ -179,6 +179,8 @@ ia_status ia_cancel(ia_session* s) {
     });
 }
 ia_status ia_last_answer(ia_session* s, char** out, size_t* size) {
+    if (inHook)
+        return IA_BUSY;
     if (!s || !out || !size)
         return IA_INVALID;
     for (auto i = s->session.state().history.rbegin(); i != s->session.state().history.rend(); ++i) {
@@ -256,6 +258,7 @@ ia_status ia_subscribe(ia_agent* a, ia_session* s, const ia_hook* spec, ia_subsc
                 v.operation = e.operation;
                 v.sequence = e.sequence;
                 v.run = e.run;
+                v.parent = e.parent;
                 v.timestamp_us =
                     std::chrono::duration_cast<std::chrono::microseconds>(e.timestamp.time_since_epoch())
                         .count();
@@ -267,6 +270,8 @@ ia_status ia_subscribe(ia_agent* a, ia_session* s, const ia_hook* spec, ia_subsc
             sub->registration = hooks.after(name, [h](const Outcome& r) {
                 ia_view v{};
                 v.operation = r.id;
+                v.run = r.run;
+                v.parent = r.parent;
                 v.outcome = uint32_t(r.status);
                 deliver(h, v, r.session, r.name, r.result);
             });
@@ -277,6 +282,8 @@ ia_status ia_subscribe(ia_agent* a, ia_session* s, const ia_hook* spec, ia_subsc
                     ia_edit edit{r};
                     ia_view v{};
                     v.operation = r.id;
+                    v.run = r.run;
+                    v.parent = r.parent;
                     auto args = r.arguments;
                     auto d = deliver(h, v, r.session, r.name, args, h.phase == IA_BEFORE ? &edit : nullptr);
                     return d <= IA_REQUIRE_APPROVAL ? Decision(d) : Decision::Deny;
@@ -296,7 +303,7 @@ void ia_unsubscribe(ia_subscription** s) {
     }
 }
 ia_status ia_replace_arguments(ia_edit* edit, const char* p, size_t n) {
-    if (!edit || !p)
+    if (!edit || !p || n > 1024 * 1024)
         return IA_INVALID;
     try {
         edit->request.arguments.assign(p, n);
@@ -315,6 +322,19 @@ ia_status ia_invoke(ia_session* s, const char* name, const char* args, uint64_t*
 }
 ia_status ia_approve(ia_session* s, uint64_t id, int allow) {
     return protect(s, [&] { return s->session.approve(id, allow) ? IA_OK : IA_STALE; });
+}
+ia_status ia_cancel_operation(ia_session* s, uint64_t id) {
+    return protect(s, [&] { return s->session.cancelOperation(id) ? IA_OK : IA_STALE; });
+}
+ia_status ia_post(ia_session* s, ia_command command, void* user) {
+    if (!s || !command)
+        return IA_INVALID;
+    try {
+        s->session.post([=](Session&) { command(user, s); });
+        return IA_OK;
+    } catch (...) {
+        return IA_ERROR;
+    }
 }
 ia_status ia_poll(ia_session* s) {
     return protect(s, [&] {

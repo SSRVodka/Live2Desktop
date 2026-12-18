@@ -10,7 +10,7 @@ using namespace std::chrono_literals;
 const std::string emptyObject = R"({"type":"object","properties":{},"additionalProperties":false})";
 const std::string named = R"({"type":"object","properties":{"name":{"type":"string"}},"required":["name"]})";
 bool validate(const std::string& schema, const std::string& input) {
-    auto j = Json::parse(input), spec = Json::parse(schema);
+    auto j = Json::parse(input, nullptr, false), spec = Json::parse(schema);
     if (!j.is_object() || !spec.is_object())
         return false;
     for (auto& key : spec["required"])
@@ -97,7 +97,8 @@ void Runtime::builtins() {
              [name](auto& args, auto& stop) { return platformTool(name, args, stop); }});
     }
     for (auto& [name, spec] : mcp.definitions) {
-        if (name == "shell" || name == "screenshot" || name == "history_search" || registry.count(name)) {
+        if (name == "shell" || name == "screenshot" || name == "history_search" ||
+            name.rfind("action:", 0) == 0 || registry.count(name)) {
             ready = false;
             continue;
         }
@@ -178,7 +179,7 @@ ToolResult Runtime::local(const Request& r) {
     return {result.dump(-1, ' ', false, Json::error_handler_t::replace)};
 }
 Operation Session::invoke(std::string name, std::string args) {
-    return runtime->schedule(std::move(name), std::move(args), 0, 0, false);
+    return runtime->schedule(std::move(name), std::move(args), 0, 0);
 }
 bool Session::approve(Operation id, bool allow) {
     auto i = runtime->jobs.find(id);
@@ -196,10 +197,12 @@ bool Session::approve(Operation id, bool allow) {
         runtime->complete(j, Status::Denied, {});
     return true;
 }
-void Session::cancelOperation(Operation id) {
+bool Session::cancelOperation(Operation id) {
     auto i = runtime->jobs.find(id);
-    if (i != runtime->jobs.end() && !i->second->terminal)
-        runtime->complete(*i->second, Status::Cancelled, {});
+    if (i == runtime->jobs.end() || i->second->terminal)
+        return false;
+    runtime->complete(*i->second, Status::Cancelled, {});
+    return true;
 }
 void Runtime::run(std::vector<ToolCall> calls) {
     resultStart = session.history.size();
@@ -212,19 +215,24 @@ void Runtime::run(std::vector<ToolCall> calls) {
     }
     session.services.changed();
     for (size_t i = 0; i < calls.size(); ++i)
-        schedule(calls[i].name, calls[i].arguments, session.generation, i, false);
+        schedule(calls[i].name, calls[i].arguments, session.generation, i);
 }
-Operation Runtime::schedule(std::string name, std::string args, Operation batch, size_t index, bool action) {
-    auto id = ++session.next;
+Operation Runtime::schedule(std::string name, std::string args, Operation batch, size_t index,
+                            const Request* parent) {
+    auto id = Session::allocate();
     auto it = registry.find(name);
     Tool tool = it == registry.end() ? Tool{} : it->second;
-    if (action)
+    if (parent)
         name = "action:" + name;
-    auto p = std::unique_ptr<Job>(new Job{{id, session.id(), name, std::move(args)}, std::move(tool)});
+    auto run = parent ? parent->run : session.data.generation == Generation::Idle ? 0 : session.run;
+    auto p = std::unique_ptr<Job>(
+        new Job{{id, session.id(), name, std::move(args), run, parent ? parent->id : 0}, std::move(tool)});
     auto& job = *p;
     jobs.emplace(id, std::move(p));
     job.batch = batch;
     job.index = index;
+    if (name == "screenshot")
+        job.display = captureDisplay();
     job.revision = session.observers.revision();
     job.deadline = Clock::now() + job.tool.decisionTimeout;
     if (it == registry.end() || jobs.size() > 64 || job.request.arguments.size() > 1024 * 1024) {
@@ -234,8 +242,10 @@ Operation Runtime::schedule(std::string name, std::string args, Operation batch,
     try {
         job.checks =
             std::async(std::launch::async, [this, r = job.request, schema = job.tool.schema]() mutable {
+                const auto approved = r.parent ? r.arguments : std::string{};
                 auto edit = session.observers.evaluate(r, Phase::Edit);
-                if (edit == Decision::Deny || !validate(schema, r.arguments))
+                if (edit == Decision::Deny || (r.parent && approved != r.arguments) ||
+                    r.arguments.size() > 1024 * 1024 || !validate(schema, r.arguments))
                     return std::make_pair(Decision::Deny, std::string{});
                 auto policy = session.observers.evaluate(r, Phase::Policy);
                 if (edit == Decision::RequireApproval && policy == Decision::Allow)
@@ -274,7 +284,9 @@ void Runtime::step(Job& j) {
     }
 }
 void Runtime::execute(Job& j) {
-    if (j.revision != session.observers.revision()) {
+    if (j.revision != session.observers.revision() ||
+        (j.request.name == "screenshot" &&
+         (j.display.empty() || j.display != captureDisplay() || !platformAvailable("screenshot")))) {
         complete(j, Status::Denied, {});
         return;
     }
@@ -291,7 +303,7 @@ void Runtime::execute(Job& j) {
     if (j.terminal)
         return;
     if (!action && !j.tool.resource.empty()) {
-        auto id = schedule(j.tool.name, j.request.arguments, 0, 0, true);
+        auto id = schedule(j.tool.name, j.request.arguments, 0, 0, &j.request);
         complete(j, Status::Completed, {Json{{"action_id", id}, {"status", "accepted"}}.dump()});
         return;
     }
@@ -307,6 +319,12 @@ void Runtime::execute(Job& j) {
         session.notify(Kind::ActionStarted, j.request.id, {}, nullptr, j.tool.name);
     if (j.terminal)
         return;
+    // Inline device listeners can withdraw consent or change the capture display.
+    if (j.revision != session.observers.revision() ||
+        (j.request.name == "screenshot" && j.display != captureDisplay())) {
+        complete(j, Status::Denied, {});
+        return;
+    }
     if (!j.tool.execute) {
         complete(j, Status::Completed, local(j.request));
         return;
@@ -325,7 +343,7 @@ void Runtime::complete(Job& j, Status status, ToolResult result) {
         if (result.text.empty())
             result.text = status == Status::Denied ? "Tool denied" : "Tool failed";
     }
-    session.observers.finish({id, session.id(), name, status, result.text});
+    session.observers.finish({id, session.id(), name, status, result.text, j.request.run, j.request.parent});
     if (!j.tool.name.empty() && name != j.tool.name) {
         auto kind = status == Status::Completed   ? Kind::ActionCompleted
                     : status == Status::Cancelled ? Kind::ActionCancelled

@@ -79,9 +79,10 @@ typedef struct {
     size_t length;
     uint32_t outcome;
     int64_t timestamp_us;
+    uint64_t parent; /* Scheduling operation for a physical action, otherwise zero. */
 } ia_view;
 /* Views and optional edit handles expire on return. Callbacks run on workers.
-   Use ia_unsubscribe from the callback or the owner. Serialize other commands on the owner. */
+   Hooks can use ia_unsubscribe and ia_post. Serialize other commands on the owner. */
 typedef uint32_t (*ia_hook_fn)(void*, const ia_view*, ia_edit*);
 typedef struct {
     uint32_t size, version, phase, kind;
@@ -98,6 +99,10 @@ void ia_unsubscribe(ia_subscription**);
 ia_status ia_replace_arguments(ia_edit*, const char*, size_t);
 ia_status ia_invoke(ia_session*, const char* name, const char* arguments, uint64_t* id);
 ia_status ia_approve(ia_session*, uint64_t id, int allow);
+ia_status ia_cancel_operation(ia_session*, uint64_t id);
+/* Queued commands execute on the next owner poll. Closing discards pending commands. */
+typedef void (*ia_command)(void*, ia_session*);
+ia_status ia_post(ia_session*, ia_command, void* user);
 ia_status ia_poll(ia_session*);
 ia_status ia_drain(ia_session*);
 ia_status ia_open(const ia_callbacks*, ia_session**);

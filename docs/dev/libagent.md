@@ -113,7 +113,7 @@ The [C event view](../../libraries/agent/include/agent/agent.h) carries a type, 
 | Speech and listening | `SynthesisStarted`, `PlaybackStarted`, `PlaybackStopped`, `PlaybackDrained`, `CaptureStarted`, `CaptureStopped`, `SpeechStarted`, `SpeechStopped`, `TranscriptPartial`, `TranscriptFinal` |
 | Media and errors | `Image`, `Audio`, `Failure` |
 
-- Display deltas in the active reply. Committed spans are speakable text from that same reply. Appending both to the UI duplicates text.
+- Display deltas in the active reply. Private reasoning fields and text inside `<think>` or `<reasoning>` stay out of the visible stream even when tags span chunks. Committed spans are speakable text from that same reply. Appending both to the UI duplicates text.
 - Use a snapshot and its sequence number when attaching to an open session. Apply only later events. Keep media bytes in bounded streams. On queue overflow, signal a gap and let the host resynchronize from a snapshot and its sequence number. Filtered events alone do not signal a gap.
 - Unsubscribing prevents new callbacks from starting. A callback can unsubscribe itself. Closing a session invalidates outstanding operations and drains in-flight callbacks before host data is released.
 - Preserve field meanings and event IDs across compatible releases. Consumers skip unknown events and trailing fields. Test the published C header with an independently built consumer.
@@ -123,7 +123,7 @@ The [C event view](../../libraries/agent/include/agent/agent.h) carries a type, 
 
 Create an agent with `ia_create` and use `ia_open_session` to associate a callback-driven session with it. Pass exactly one scope to `ia_subscribe`. Set `ia_hook.size` to `sizeof(ia_hook)` and `version` to `IA_VERSION`. Set the phase to `IA_BEFORE` for edits, `IA_POLICY` for final checks, `IA_AFTER` for outcomes or `IA_ON` for events. A callback may replace arguments only with a valid `ia_edit` handle. An empty name selects every operation and `IA_ALL_EVENTS` selects every event.
 
-Drive the session with `ia_poll` on its owner thread. Use `ia_unsubscribe` to release each registration, `ia_close` for the session and `ia_release` for the agent. The [C example](../../libraries/agent/test/consumer.c) shows both scopes. Configuration files, SQLite sessions and native tool registration are exposed by the C++ API.
+Drive the session with `ia_poll` on its owner thread. A hook can post a command with `ia_post`. The owner can cancel an individual call or action with `ia_cancel_operation`. Use `ia_unsubscribe` to release each registration, `ia_close` for the session and `ia_release` for the agent. The [C example](../../libraries/agent/test/consumer.c) shows both scopes. Configuration files, SQLite sessions and native tool registration are exposed by the C++ API.
 
 ## Speech, listening and physical tools
 
@@ -165,7 +165,7 @@ On interruption, invalidate the relevant run and playback IDs, discard queued sp
 
 ## History and context compaction
 
-Keep three representations of a conversation. SQLite stores the original messages, timestamps, tool calls, results and checkpoints. Media files have stable attachment IDs and MIME types. The session restores records in memory. Hosts can read up to 200 messages per page, using the first ID in a page as the exclusive upper bound for the next read. The context manager builds a smaller input for the model.
+Keep three representations of a conversation. SQLite stores the original messages, timestamps, tool calls, results and checkpoints. Attachments retain their message ID, position, format, sequence number and timestamp. Tool images sent to a vision model follow their batch of results and identify the originating call. The session restores records in memory. Hosts can read up to 200 messages per page, using the first ID in a page as the exclusive upper bound for the next read. The context manager builds a smaller input for the model.
 
 ```mermaid
 flowchart TB

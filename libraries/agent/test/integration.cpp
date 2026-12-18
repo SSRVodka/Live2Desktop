@@ -1,4 +1,5 @@
 #include "agent/runtime.h"
+#include "agent/openai.h"
 #include <fstream>
 #include <future>
 #include <iostream>
@@ -124,6 +125,11 @@ void policies() {
     s->hooks().drain();
     CHECK(outcomes.size() == 3 && outcomes[1].status == Status::Cancelled &&
           outcomes[2].status == Status::Denied);
+    auto approve = s->hooks().before("test", [](auto&) { return Decision::RequireApproval; });
+    auto deny = owner.hooks().before("test", [](auto&) { return Decision::Deny; }, Phase::Policy);
+    CHECK(invoke(*s, "test").status == Status::Denied && pending == id);
+    approve.reset();
+    deny.reset();
     auto invalid = s->hooks().before("test", [](auto& r) {
         r.arguments = "{}";
         return Decision::Allow;
@@ -132,6 +138,27 @@ void policies() {
     invalid.reset();
     auto fail = s->hooks().before("test", [](auto&) -> Decision { throw 1; });
     CHECK(invoke(*s, "test").status == Status::Denied && executed == 1 && started == 1);
+}
+void approvalScope() {
+    Agent owner;
+    auto policy = owner.hooks().before("history_search", [](auto&) { return Decision::RequireApproval; });
+    auto one = owner.openSession("one");
+    auto two = owner.openSession("two");
+    Operation first = 0, second = 0;
+    auto observe = owner.hooks().on(Kind::ApprovalRequested,
+                                    [&](auto& e) { (e.session == "one" ? first : second) = e.operation; });
+    one->invoke("history_search");
+    two->invoke("history_search");
+    until(*one, [&] { return first; });
+    until(*two, [&] { return second; });
+    CHECK(first != second && !two->approve(first, true) && !one->approve(second, true));
+    one.reset();
+    auto stale = first;
+    first = 0;
+    one = owner.openSession("one");
+    one->invoke("history_search");
+    until(*one, [&] { return first; });
+    CHECK(!one->approve(stale, true) && one->approve(first, false));
 }
 void delivery() {
     Host host;
@@ -177,12 +204,38 @@ void delivery() {
     s.reset();
     CHECK(cancelled == 1 && !called);
 }
+void closeDuringCallback() {
+    Agent owner;
+    std::promise<void> entered, resume;
+    auto wait = resume.get_future();
+    std::atomic<int> completed = 0;
+    auto sub = owner.hooks().on(Kind::RunStarted, [&](auto&) {
+        entered.set_value();
+        wait.wait();
+        ++completed;
+    });
+    auto closing = std::async(std::launch::async, [&] {
+        Host host;
+        auto session = owner.openSession("close", &host, &host);
+        session->submit("hello");
+        session.reset();
+        return completed.load();
+    });
+    entered.get_future().wait();
+    bool blocked = closing.wait_for(10ms) == std::future_status::timeout;
+    resume.set_value();
+    CHECK(blocked && closing.get() == 1);
+}
 void actions() {
     Host host;
     Session s(host, host);
     std::atomic<bool> finish = false;
     std::vector<Outcome> outcomes;
-    Operation action = 0;
+    Operation action = 0, completedRun = 0, parent = 0;
+    auto completed = s.hooks().on(Kind::ActionCompleted, [&](const Event& e) {
+        completedRun = e.run;
+        parent = e.parent;
+    });
     auto sub = s.hooks().on(Kind::ActionStarted, [&](auto& e) { action = e.operation; });
     auto audit = s.hooks().after("", [&](auto& o) { outcomes.push_back(o); });
     CHECK(s.addTool({"wave", "", "{}",
@@ -194,6 +247,7 @@ void actions() {
                      "arm"}));
     CHECK(s.submit("wave"));
     s.chunk(host.current, "Hello.", true);
+    const auto originalRun = host.current;
     auto tool = s.invoke("wave");
     until(s, [&] { return action && !outcomes.empty(); });
     CHECK(action != tool && outcomes.front().id == tool && host.spoken == 1);
@@ -201,9 +255,13 @@ void actions() {
     s.invoke("wave");
     until(s, [&] { return outcomes.size() == 3; });
     CHECK(outcomes.back().status == Status::Failed && s.state().ready());
+    CHECK(s.submit("new run") && host.current != originalRun);
     finish = true;
     until(s, [&] { return outcomes.size() == 4; });
     CHECK(outcomes.back().id == action && outcomes.back().status == Status::Completed);
+    CHECK(outcomes.back().run == originalRun && outcomes.back().parent == tool &&
+          completedRun == originalRun && parent == tool);
+    s.reply(host.current, "done");
     finish = false;
     action = 0;
     s.invoke("wave");
@@ -211,6 +269,18 @@ void actions() {
     s.cancelOperation(action);
     s.hooks().drain();
     CHECK(outcomes.size() == 6 && outcomes.back().status == Status::Cancelled);
+    auto redirect = s.hooks().before("action:wave", [](Request& r) {
+        r.arguments = R"({"target":"other"})";
+        return Decision::Allow;
+    });
+    s.invoke("wave");
+    until(s, [&] { return outcomes.size() == 8; });
+    CHECK(outcomes.back().name == "action:wave" && outcomes.back().status == Status::Denied);
+    CHECK(s.addTool(
+        {"fall", "", "{}", [](auto&, auto&) -> ToolResult { throw std::runtime_error("failed"); }, "other"}));
+    s.invoke("fall");
+    until(s, [&] { return outcomes.size() == 10; });
+    CHECK(outcomes.back().name == "action:fall" && outcomes.back().status == Status::Failed);
 }
 void images(const fs::path& root) {
     ModuleConfig opts;
@@ -223,7 +293,7 @@ void images(const fs::path& root) {
     CHECK(s->addTool({"draw", "", "{}", [&](auto& args, auto& stop) {
                           while (args == "{}" && !release && !stop)
                               std::this_thread::sleep_for(1ms);
-                          return ToolResult{"image", {{Modality::Image, args, 0, 0, "image/png"}}};
+                          return ToolResult{"image", {{Modality::Image, args, 7, 5100, "image/png"}}};
                       }}));
     s->setAttachmentPolicy([](auto& m, auto&) { return m.toolId != "second"; });
     CHECK(s->submit("draw"));
@@ -238,6 +308,11 @@ void images(const fs::path& root) {
     s.reset();
     s = owner.openSession("media", &host, &host);
     CHECK(s->state().history[3].attachments.front().bytes == R"({"x":2})");
+    const auto& frame = s->state().history[3].attachments.front();
+    CHECK(frame.sequence == 7 && frame.timestampUs == 5100);
+    const auto encoded = openai::chatRequest(s->page(0, 5), "model", "", true, "");
+    CHECK(encoded.find("Images from tool call first") < encoded.find("Images from tool call second"));
+    CHECK(encoded.find("Images from tool call second") < encoded.find("done"));
     CHECK(s->submit("follow-up") && host.input.size() == 3);
     s->cancel();
 }
@@ -328,15 +403,66 @@ void history(const fs::path& root) {
     CHECK(invoke(*enabled, "shell", R"({"command":"printf hello"})").result.find("hello") !=
           std::string::npos);
     CHECK(invoke(*enabled, "shell", R"({"command":"sleep 1","timeout_ms":20})").status == Status::Failed);
+    Operation running = 0;
+    auto began = enabled->hooks().on(Kind::ToolStarted, [&](auto& e) { running = e.operation; });
+    int cancelled = 0;
+    auto audit = enabled->hooks().after("shell", [&](auto& r) {
+        if (r.status == Status::Cancelled)
+            ++cancelled;
+    });
+    auto id = enabled->invoke("shell", R"({"command":"sleep 10"})");
+    until(*enabled, [&] { return running == id; });
+    CHECK(enabled->cancelOperation(id) && !enabled->cancelOperation(id));
+    enabled->hooks().drain();
+    CHECK(cancelled == 1);
     CHECK(invoke(*enabled, "shell", R"({"command":"head -c 70000 /dev/zero"})").status == Status::Failed);
 #endif
 }
-int main() {
+#ifdef __linux__
+void screenshot() {
+    // Only called by CTest inside a separate, authenticated Xvfb display.
+    CHECK(std::getenv("DISPLAY") && std::getenv("XAUTHORITY") && !std::getenv("WAYLAND_DISPLAY"));
+    ModuleConfig settings;
+    settings.screenshot = true;
+    Host host;
+    auto session = Agent(settings).openSession("capture", &host, &host);
+    CHECK(session->submit("show"));
+    session->reply(host.current, "", {{"screen", "screenshot", "{}"}});
+    until(*session, [&] { return !session->usingTools(); });
+    const auto& result = host.input.back();
+    CHECK(result.toolId == "screen" && result.attachments.size() == 1);
+    const auto& image = result.attachments.front();
+    CHECK(image.format == "image/png" && image.bytes.size() >= 24);
+    CHECK(image.bytes.substr(0, 8) == std::string("\x89PNG\r\n\x1a\n", 8));
+    CHECK(image.bytes.substr(16, 8) == std::string("\0\0\0\x60\0\0\0\x40", 8));
+    session->reply(host.current, "ok");
+    auto policy = session->hooks().before("screenshot", [](auto&) { return Decision::RequireApproval; });
+    Operation pending = 0;
+    auto observe = session->hooks().on(Kind::ApprovalRequested, [&](auto& e) { pending = e.operation; });
+    Status outcome = Status::Completed;
+    auto audit = session->hooks().after("screenshot", [&](auto& r) { outcome = r.status; });
+    session->invoke("screenshot");
+    until(*session, [&] { return pending; });
+    setenv("DISPLAY", ":65534", 1);
+    CHECK(session->approve(pending, true));
+    session->hooks().drain();
+    CHECK(outcome == Status::Denied);
+}
+#endif
+int main(int argc, char** argv) {
     auto root = fs::temp_directory_path() /
                 ("agent-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     try {
+#ifdef __linux__
+        if (argc == 2 && std::string(argv[1]) == "--xvfb") {
+            screenshot();
+            return 0;
+        }
+#endif
         policies();
+        approvalScope();
         delivery();
+        closeDuringCallback();
         actions();
         images(root);
         history(root);

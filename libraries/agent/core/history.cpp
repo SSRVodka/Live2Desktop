@@ -67,8 +67,8 @@ History::History(const ModuleConfig& cfg, const std::string& id, std::vector<Mes
                 std::ifstream f(assets / filename(m.id, index++), std::ios::binary);
                 if (!f)
                     continue;
-                Frame frame{a.at(0).get<Modality>(), std::string(std::istreambuf_iterator<char>(f), {}), 0, 0,
-                            a.at(1)};
+                Frame frame{a.at(0).get<Modality>(), std::string(std::istreambuf_iterator<char>(f), {}),
+                            a.at(2), a.at(3), a.at(1)};
                 m.attachments.push_back(std::move(frame));
             }
             auto reasoning = rows.text(2);
@@ -109,7 +109,7 @@ void History::save(const std::vector<Message>& records, size_t first) {
             Query insert(db, "INSERT INTO records VALUES(?,?,?,?)", conversation);
             sqlite3_bind_int64(insert.stmt, 2, m.id);
             for (auto& a : m.attachments)
-                j["media"].push_back({a.kind, a.format});
+                j["media"].push_back({a.kind, a.format, a.sequence, a.timestampUs});
             insert.bind(3, j.dump());
             auto it = continuation.find(m.id);
             insert.bind(4, it == continuation.end() ? "" : it->second);

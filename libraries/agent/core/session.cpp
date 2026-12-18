@@ -8,20 +8,14 @@ std::string trim(std::string s) {
     const auto first = s.find_first_not_of(" \r\n\t");
     return first == s.npos ? "" : s.substr(first, s.find_last_not_of(" \r\n\t") - first + 1);
 }
-std::string visible(std::string s, bool speech) {
-    for (auto open : {std::string("<think>"), std::string("<reasoning>"), std::string("\x60\x60\x60")}) {
-        if (!speech && open.front() == '\x60')
-            continue;
-        auto close = open.front() == '<' ? "</" + open.substr(1) : open;
-        size_t p = 0;
-        while ((p = s.find(open, p)) != s.npos) {
-            auto end = s.find(close, p + open.size());
-            s.erase(p, end == s.npos ? s.npos : end + close.size() - p);
-        }
+std::string speakable(std::string s) {
+    size_t pos = 0;
+    constexpr const char* fence = "\x60\x60\x60";
+    while ((pos = s.find(fence, pos)) != s.npos) {
+        auto end = s.find(fence, pos + 3);
+        s.erase(pos, end == s.npos ? s.npos : end + 3 - pos);
     }
-    if (speech)
-        s.erase(
-            std::remove_if(s.begin(), s.end(), [](char c) { return c == '#' || c == '*' || c == '\x60'; }),
+    s.erase(std::remove_if(s.begin(), s.end(), [](char c) { return c == '#' || c == '*' || c == '\x60'; }),
             s.end());
     return s;
 }
@@ -51,7 +45,7 @@ size_t sentenceEnd(const std::string& s, bool phrase) {
 }
 } // namespace
 std::string SessionState::visibleReply() const {
-    return visible(partial, false);
+    return partial;
 }
 Activity SessionState::activity() const {
     if (capture == Capture::Recording && (!automaticCapture || voiceActive))
@@ -81,8 +75,17 @@ void Session::dispatch(std::function<void()> f) {
     }
     busy = false;
 }
+Operation Session::allocate() {
+    // A delayed approval or provider completion must never match a different session.
+    static std::atomic<Operation> serial{0};
+    return serial.fetch_add(1, std::memory_order_relaxed) + 1;
+}
 void Session::notify(Kind kind, Operation id, std::string payload, const Frame* frame, std::string name) {
     Event event{kind, id, ++serial, std::move(payload), run, frame, conversation, std::move(name)};
+    if (auto it = runtime->jobs.find(id); it != runtime->jobs.end()) {
+        event.run = it->second->request.run;
+        event.parent = it->second->request.parent;
+    }
     observers.publish(event);
     if (closing)
         return;
@@ -160,6 +163,7 @@ bool Session::submitNow(std::string text, std::vector<Frame> parts, bool command
         return false;
     }
     stopSpeech();
+    run = allocate();
     if (commands && !text.empty() && text.front() == '/') {
         auto name = text.substr(1, text.find_first_of(" \n") - 1);
         if (runtime->skills.count(name)) {
@@ -179,18 +183,21 @@ bool Session::submitNow(std::string text, std::vector<Frame> parts, bool command
 }
 void Session::ask() {
     data.generation = Generation::Awaiting;
-    generation = ++next;
+    const bool firstRequest = data.history.back().role == "user";
+    generation = firstRequest ? run : allocate();
     spoken = 0;
     allowed = provisional = false;
     data.images.clear();
+    imageBytes = 0;
+    tagPrefix.clear();
+    privateEnd.clear();
     std::fill_n(expected, 3, 0);
     std::fill_n(lastTime, 3, 0);
     activeTools.clear();
     finishedTools.clear();
-    if (data.history.back().role == "user") {
-        run = generation;
+    if (firstRequest)
         notify(Kind::RunStarted, run);
-    } else
+    else
         services.changed();
     runtime->request();
 }
@@ -201,6 +208,37 @@ bool Session::accepts(Operation id) const {
 void Session::chunk(Operation id, std::string delta, bool committed) {
     dispatch([this, id, delta = std::move(delta), committed] { append(id, delta, committed); });
 }
+// Consume reasoning tags before exposing a delta or a snapshot. Keep only an
+// incomplete delimiter between chunks, never the private body.
+std::string Session::displayText(std::string_view bytes, bool final) {
+    std::string output;
+    for (char c : bytes) {
+        if (c == '<') {
+            if (privateEnd.empty())
+                output += tagPrefix;
+            tagPrefix = "<";
+        } else if (!tagPrefix.empty()) {
+            tagPrefix += c;
+            if (!privateEnd.empty()) {
+                if (privateEnd == tagPrefix)
+                    privateEnd.clear();
+                else if (privateEnd.find(tagPrefix) == 0)
+                    continue;
+            } else if (tagPrefix == "<think>" || tagPrefix == "<reasoning>") {
+                privateEnd = "</" + tagPrefix.substr(1);
+            } else if (std::string_view("<think>").find(tagPrefix) == 0 ||
+                       std::string_view("<reasoning>").find(tagPrefix) == 0) {
+                continue;
+            } else
+                output += tagPrefix;
+            tagPrefix.clear();
+        } else if (privateEnd.empty())
+            output += c;
+    }
+    if (final && privateEnd.empty())
+        output += tagPrefix;
+    return output;
+}
 void Session::append(Operation id, const std::string& delta, bool committed) {
     if (!accepts(id) || delta.empty())
         return;
@@ -209,11 +247,14 @@ void Session::append(Operation id, const std::string& delta, bool committed) {
         return;
     }
     data.generation = Generation::Streaming;
-    data.partial += delta;
-    notify(Kind::TextDelta, id, delta);
+    auto clean = displayText(delta, false);
+    if (clean.empty())
+        return;
+    data.partial += clean;
+    notify(Kind::TextDelta, id, clean);
     provisional |= !committed;
     allowed = committed && !provisional;
-    if (allowed && delta.find_first_of(".?!\n。？！") != std::string::npos)
+    if (allowed && clean.find_first_of(".?!\n。？！") != std::string::npos)
         commit(false);
 }
 Flow Session::receive(Operation id, const Frame& frame, bool committed) {
@@ -233,8 +274,14 @@ Flow Session::receive(Operation id, const Frame& frame, bool committed) {
         fail(id, "Invalid frame");
         return Flow::Invalid;
     }
+    if (frame.kind == Modality::Image && imageBytes + frame.bytes.size() > 16 * 1024 * 1024) {
+        fail(id, "Image response too large");
+        return Flow::Invalid;
+    }
     if (queuedBytes[i] + frame.bytes.size() > 16 * 1024 * 1024)
         return Flow::Full;
+    if (frame.kind == Modality::Image)
+        imageBytes += frame.bytes.size();
     lastTime[i] = frame.timestampUs;
     ++expected[i];
     queuedBytes[i] += frame.bytes.size();
@@ -255,7 +302,7 @@ Flow Session::receive(Operation id, const Frame& frame, bool committed) {
     return Flow::Accepted;
 }
 void Session::commit(bool final, bool phrase) {
-    auto s = visible(data.partial, true);
+    auto s = speakable(data.partial);
     while (spoken < s.size()) {
         auto rest = s.substr(spoken);
         auto length = final ? rest.size() : sentenceEnd(rest, phrase);
@@ -284,7 +331,11 @@ void Session::reply(Operation id, std::string text, std::vector<ToolCall> calls)
             fail(id, "Unresolved tool activity");
             return;
         }
-        data.partial += text;
+        if (text.size() > 8 * 1024 * 1024 - data.partial.size()) {
+            fail(id, "Response too long");
+            return;
+        }
+        data.partial += displayText(text, true);
         auto answer = trim(data.visibleReply());
         if (calls.empty()) {
             if (answer.empty() && data.images.empty() && !nativeAudio) {
@@ -310,7 +361,7 @@ void Session::reply(Operation id, std::string text, std::vector<ToolCall> calls)
         nativeAudio = false;
         if (!calls.empty()) {
             data.generation = Generation::Tools;
-            generation = ++next;
+            generation = allocate();
             runtime->run(std::move(calls));
         } else {
             try {
@@ -403,7 +454,7 @@ void Session::toggleRecording(Input source) {
             data.automaticCapture = services.automaticCapture();
             data.microphone = source;
             run = 0;
-            recording = ++next;
+            recording = allocate();
             notify(Kind::CaptureStarted, recording);
             services.record(recording);
         } else if (data.capture == Capture::Recording && source == data.microphone) {
@@ -452,7 +503,7 @@ void Session::startSpeech(std::string text) {
     if (speechFailed || text.empty() || !services.speechEnabled())
         return;
     if (!speech) {
-        speech = ++next;
+        speech = allocate();
         data.playback = Playback::Synthesizing;
         notify(Kind::SynthesisStarted, speech);
     }

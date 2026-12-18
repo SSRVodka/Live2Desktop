@@ -30,6 +30,8 @@ int main(int argc, char** argv) {
     CHECK(server.listen(QHostAddress::LocalHost));
     QByteArray payload, request;
     bool hold = false;
+    QTcpSocket* delayed = nullptr;
+    int split = 0;
     QObject::connect(&server, &QTcpServer::newConnection, [&] {
         auto* peer = server.nextPendingConnection();
         QObject::connect(peer, &QTcpSocket::readyRead, peer, [&, peer] {
@@ -46,6 +48,11 @@ int main(int argc, char** argv) {
                 return;
             const auto start = "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " +
                                QByteArray::number(payload.size()) + "\r\n\r\n";
+            if (split) {
+                delayed = peer;
+                peer->write(start + payload.left(split));
+                return;
+            }
             peer->write(start + payload.left(17));
             QTimer::singleShot(10, peer, [&, peer] {
                 peer->write(payload.mid(17));
@@ -131,6 +138,25 @@ data: [DONE]
         CHECK(!request.contains("private-state") && !request.contains("test-result"));
         CHECK(!state.error.empty() && state.history.size() == count && io.spoken == 3);
     }
+    // A complete sentence must reach speech while the HTTP response is still open.
+    request.clear();
+    options.search = false;
+    auto phrases = Agent(options).openSession("early", &io);
+    payload = "data: {\"choices\":[{\"delta\":{\"content\":\"First sentence.\"}}]}\n\n";
+    split = payload.size();
+    payload += "data: {\"choices\":[{\"delta\":{\"content\":\" Last sentence.\"}}]}\n\n";
+    CHECK(phrases->submit("speak early"));
+    CHECK(QTest::qWaitFor(
+        [&] {
+            phrases->poll();
+            return io.spoken == 4;
+        },
+        500));
+    CHECK(delayed && !phrases->state().ready());
+    delayed->write(payload.mid(split));
+    delayed->disconnectFromHost();
+    split = 0;
+    CHECK(ready(*phrases) && io.spoken == 5);
     hold = true;
     CHECK(session.submit("timeout") && ready(session) && state.error == "Request timed out");
     CHECK(session.submit("exit"));
