@@ -17,14 +17,16 @@ std::string required(const Json& j, const char* field) {
           field);
     return j.at(field);
 }
-bool enabled(const Json& j) {
-    check(!j.contains("api_key"), "credential_env (use an environment variable)");
-    return j.value("enabled", true);
+bool validKey(std::string_view value) {
+    return value.find_first_of("\r\n\0", 0, 3) == value.npos;
 }
-void parseEndpoint(const Json& j, Endpoint& service, bool live = false, const char* model = "model") {
+void parseEndpoint(const Json& j, Endpoint& service, bool live = false) {
     service.endpoint = required(j, "endpoint");
-    service.model = required(j, model);
-    service.credentialEnv = j.value("credential_env", "");
+    service.model = required(j, "model");
+    service.api_key = j.value("api_key", "");
+    service.api_key_env = j.value("api_key_env", "");
+    check(service.api_key.empty() || service.api_key_env.empty(), "credentials (choose api_key or api_key_env)");
+    check(validKey(service.api_key) && validKey(service.api_key_env), "credential characters");
     service.timeoutMs = j.value("timeout_ms", service.timeoutMs);
     check(service.timeoutMs > 0, "timeout_ms");
     static const std::regex url(
@@ -117,9 +119,9 @@ ModuleConfig ModuleConfig::parse(const std::string& text, std::filesystem::path 
             out.eventLevel = level->second;
         }
         path = "model";
-        if (root.contains("model") && enabled(root.at("model"))) {
+        if (root.contains("model") && root.at("model").value("enabled", true)) {
             const auto& j = root.at("model");
-            parseEndpoint(j, out.llm, false, "name");
+            parseEndpoint(j, out.llm);
             out.llm.stream = j.value("stream", true);
             out.llm.images = j.value("images", false);
             if (j.contains("extra_body")) {
@@ -157,7 +159,6 @@ ModuleConfig ModuleConfig::parse(const std::string& text, std::filesystem::path 
         if (hearing.value("enabled", false)) {
             auto& stt = out.stt;
             auto& j = hearing.at("stt");
-            check(!j.contains("api_key"), "credential_env");
             stt.mode = j.value("mode", "recording");
             stt.language = j.value("language", "");
             stt.automatic = j.value("server_vad", false);
@@ -169,7 +170,6 @@ ModuleConfig ModuleConfig::parse(const std::string& text, std::filesystem::path 
         path = "physical.speech.tts";
         out.autoSpeak = speech.value("auto_speak", true);
         if (speech.value("enabled", false)) {
-            check(!speech.at("tts").contains("api_key"), "credential_env");
             auto& j = speech.at("tts");
             auto& tts = out.tts;
             tts.mode = j.value("mode", "wav");
@@ -187,10 +187,10 @@ ModuleConfig ModuleConfig::parse(const std::string& text, std::filesystem::path 
 std::vector<std::string> ModuleConfig::resolveCredentials() {
     std::vector<std::string> errors;
     auto resolve = [&](Endpoint& endpoint, const char* name) {
-        if (endpoint.credentialEnv.empty())
+        if (endpoint.api_key_env.empty())
             return;
-        const char* value = std::getenv(endpoint.credentialEnv.c_str());
-        if (value && *value)
+        const char* value = std::getenv(endpoint.api_key_env.c_str());
+        if (value && *value && validKey(value))
             endpoint.api_key = value;
         else {
             errors.push_back(std::string(name) + " credential unavailable");

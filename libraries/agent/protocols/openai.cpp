@@ -78,9 +78,11 @@ std::string chatRequest(const std::vector<Message>& messages, const std::string&
                 images.push_back(std::move(part));
         }
         auto row = encode(message);
-        auto it = continuation.find(message.id);
-        if (!message.calls.empty() && it != continuation.end() && message.role == "assistant")
-            row["reasoning_content"] = it->second;
+        if (!toolsJson.empty() && message.role == "assistant") {
+            auto it = continuation.find(message.id);
+            if (it != continuation.end() && !it->second.empty())
+                row["reasoning_content"] = it->second;
+        }
         list.push_back(std::move(row));
     }
     flushImages();

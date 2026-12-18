@@ -76,7 +76,7 @@ class Runtime {
     std::string activate(const std::string&);
     std::string definitions() const;
     std::string prompt() const;
-    std::vector<Message> context(bool);
+    std::vector<Message> context(bool force, const std::string& tools);
     Operation schedule(std::string, std::string, Operation, size_t, const Request* parent = nullptr);
     void execute(Job&);
     void complete(Job&, Status, ToolResult);

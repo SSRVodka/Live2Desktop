@@ -143,7 +143,8 @@ void Runtime::request() {
         return;
     }
     try {
-        auto input = context(false);
+        auto tools = definitions();
+        auto input = context(false, tools);
         auto caps = session.capabilities();
         for (auto& m : input) {
             if (m.attachments.empty())
@@ -160,10 +161,9 @@ void Runtime::request() {
                                     m.attachments.end());
         }
         if (session.provider) {
-            session.provider->request(session.generation, {std::move(input), prompt(), definitions()});
+            session.provider->request(session.generation, {std::move(input), prompt(), std::move(tools)});
             return;
         }
-        auto tools = definitions();
         auto body = openai::chatRequest(input, config.llm.model, prompt(), config.llm.stream, tools,
                                         config.llm.extraBody, repository.continuation);
         http = Http::start(session, session.generation, config.llm, std::move(body), !tools.empty());

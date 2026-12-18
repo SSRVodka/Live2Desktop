@@ -109,7 +109,7 @@ int main(int argc, char** argv) {
     auto textOnly = ModuleConfig::parse(defaults.dump());
     CHECK(textOnly.llm && !textOnly.stt && !textOnly.tts && !textOnly.enableMcp);
     local["model"]["enabled"] = false;
-    local["model"]["credential_env"] = "L2D_DISABLED";
+    local["model"]["api_key_env"] = "L2D_DISABLED";
     speech["hearing"]["enabled"] = true;
     speech["speech"]["enabled"] = true;
     auto voiceOnly = ModuleConfig::parse(defaults.dump());
@@ -117,6 +117,9 @@ int main(int argc, char** argv) {
 
     const QString minimal = R"({"schema_version":1,"agent":{}})";
     settings::save(minimal);
+#ifdef Q_OS_UNIX
+    CHECK(!(QFile::permissions(settings::path()) & (QFileDevice::ReadGroup | QFileDevice::ReadOther)));
+#endif
     bool loaded = false, undone = false;
     QTimer::singleShot(0, [&] {
         auto* dialog = qobject_cast<QDialog*>(app.activeModalWidget());

@@ -118,7 +118,7 @@ bool Session::submitNow(std::string text, std::vector<Frame> parts, bool command
     speechFailed = false;
     if (commands && parts.empty() && text == "/compact") {
         try {
-            runtime->context(true);
+            runtime->context(true, runtime->definitions());
             return true;
         } catch (...) {
             data.error = "Unable to compact context";

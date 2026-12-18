@@ -6,6 +6,7 @@
 #include <QJsonObject>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QTemporaryDir>
 #include <QTest>
 #include <iostream>
 using namespace agent;
@@ -61,14 +62,22 @@ int main(int argc, char** argv) {
         });
     });
 
+    QTemporaryDir data;
+    CHECK(data.isValid());
     LLMConfig config;
+    config.api_key = "test-credential";
     config.stream = false;
     config.system_prompt = "Answer briefly.";
     config.extraBody = R"({"reasoning_effort":"low","options":{"budget":128}})";
+    auto requestBody = [&] {
+        return QJsonDocument::fromJson(request.mid(request.indexOf("\r\n\r\n") + 4)).object();
+    };
     auto checkBody = [&] {
-        const auto body = QJsonDocument::fromJson(request.mid(request.indexOf("\r\n\r\n") + 4)).object();
+        const auto body = requestBody();
         const auto first = body["messages"].toArray().first().toObject();
-        return !body.contains("extra_body") && body["reasoning_effort"] == "low" &&
+        return request.contains("Authorization: Bearer test-credential") &&
+               !QJsonDocument(body).toJson().contains("test-credential") &&
+               !body.contains("extra_body") && body["reasoning_effort"] == "low" &&
                body["options"].toObject()["budget"].toInt() == 128 &&
                body["stream"].toBool() == config.stream && first["role"] == "system" &&
                first["content"] == "Answer briefly.";
@@ -76,6 +85,7 @@ int main(int argc, char** argv) {
     config.endpoint = "http://127.0.0.1:" + std::to_string(server.serverPort()) + "/v1/chat/completions";
     TestAdapter io;
     ModuleConfig options;
+    options.dataDirectory = data.path().toStdString();
     options.llm = config;
     Agent first(options);
     auto single = first.openSession("test", &io);
@@ -87,12 +97,13 @@ int main(int argc, char** argv) {
             },
             2000);
     };
-    payload = R"({"choices":[{"message":{"content":"hello"}}]})";
+    payload = R"({"choices":[{"message":{"content":"hello","reasoning_content":"saved-marker"}}]})";
     CHECK(single->submit("question") && ready(*single));
     CHECK(single->state().history.size() == 2 && single->state().history.back().text == "hello" &&
           io.spoken == 1);
     CHECK(request.contains("question") && checkBody());
 
+    single.reset();
     config.stream = true;
     config.timeoutMs = 750;
     options.llm = config;
@@ -103,10 +114,13 @@ int main(int argc, char** argv) {
     CHECK(session.addTool({"search", "Find notes", R"({"type":"object"})",
                            [](auto&, auto&) { return ToolResult{"test-result"}; }}));
     request.clear();
-    payload = "data: {\"choices\":[{\"delta\":{\"content\":\"one\"}}]}\r\n\r\n"
-              "data: {\"choices\":[{\"delta\":{\"content\":\"two\"}}]}";
+    payload = R"(data: {"choices":[{"delta":{"reasoning_content":"stream-","content":"one"}}]}
+
+data: {"choices":[{"delta":{"reasoning_content":"marker","content":"two"}}]})";
     CHECK(session.submit("again") && ready(session));
     CHECK(checkBody());
+    auto previous = requestBody()["messages"].toArray().at(2).toObject();
+    CHECK(previous["content"] == "hello" && previous["reasoning_content"] == "saved-marker");
     CHECK(state.history.back().text == "onetwo" && request.contains("again") && io.spoken == 2);
     request.clear();
     payload =
@@ -125,6 +139,8 @@ data: [DONE]
         },
         2000));
     CHECK(state.history.back().toolId == "t");
+    previous = requestBody()["messages"].toArray().at(4).toObject();
+    CHECK(previous["content"] == "onetwo" && previous["reasoning_content"] == "stream-marker");
     request.clear();
     payload = "data: {\"choices\":[{\"delta\":{\"content\":\"complete\"}}]}\n\n";
     CHECK(ready(session) && request.contains("test-result") && request.contains("tool_call_id") &&
@@ -135,13 +151,14 @@ data: [DONE]
         request.clear();
         payload = body;
         CHECK(session.submit("invalid") && ready(session));
+        CHECK(request.contains("saved-marker") && request.contains("stream-marker"));
         CHECK(!request.contains("private-state") && !request.contains("test-result"));
         CHECK(!state.error.empty() && state.history.size() == count && io.spoken == 3);
     }
     // A complete sentence must reach speech while the HTTP response is still open.
     request.clear();
     options.search = false;
-    auto phrases = Agent(options).openSession("early", &io);
+    auto phrases = Agent(options).openSession("test", &io);
     payload = "data: {\"choices\":[{\"delta\":{\"content\":\"First sentence.\"}}]}\n\n";
     split = payload.size();
     payload += "data: {\"choices\":[{\"delta\":{\"content\":\" Last sentence.\"}}]}\n\n";
@@ -153,6 +170,7 @@ data: [DONE]
         },
         500));
     CHECK(delayed && !phrases->state().ready());
+    CHECK(request.contains("onetwo") && !request.contains("reasoning_content") && !requestBody().contains("tools"));
     delayed->write(payload.mid(split));
     delayed->disconnectFromHost();
     split = 0;

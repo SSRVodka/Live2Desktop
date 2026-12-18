@@ -5,7 +5,7 @@
 
 namespace agent::openai {
 // The protocol codecs accept and return UTF-8 bodies.
-inline constexpr const char* reservedChatFields[] = {"model", "messages", "stream", "tools", "api_key"};
+inline constexpr const char* reservedChatFields[] = {"model", "messages", "stream", "tools", "api_key", "api_key_env"};
 std::string chatRequest(const std::vector<Message>& messages, const std::string& model,
                         const std::string& prompt, bool stream, const std::string& toolsJson,
                         const std::string& extraBodyJson = "{}",

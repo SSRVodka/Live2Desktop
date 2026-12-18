@@ -101,13 +101,13 @@ std::string Runtime::prompt() const {
         text += "\nInstructions for " + name + ":\n" + body;
     return text;
 }
-std::vector<Message> Runtime::context(bool force) {
+std::vector<Message> Runtime::context(bool force, const std::string& tools) {
     auto& records = session.history;
     const size_t budget = config.maxTokens - config.reserve;
     auto begin = std::upper_bound(records.begin(), records.end(), repository.covered,
                                   [](uint64_t id, auto& m) { return id < m.id; });
     auto first = size_t(begin - records.begin());
-    const auto fixed = estimate(prompt()) + estimate(definitions()) + estimate(config.llm.extraBody);
+    const auto fixed = estimate(prompt()) + estimate(tools) + estimate(config.llm.extraBody);
     size_t total = fixed;
     std::vector<size_t> turns, cost;
     for (size_t i = first; i < records.size(); ++i) {
@@ -121,8 +121,10 @@ std::vector<Message> Runtime::context(bool force) {
         auto count = estimate(m.text) + 12;
         for (auto& call : m.calls)
             count += estimate(call.name) + estimate(call.arguments) + 8;
-        if (auto it = repository.continuation.find(m.id); it != repository.continuation.end())
-            count += estimate(it->second);
+        if (!tools.empty() && !session.provider && m.role == "assistant") {
+            if (auto it = repository.continuation.find(m.id); it != repository.continuation.end())
+                count += estimate(it->second);
+        }
         for (auto& f : m.attachments)
             count += f.kind == Modality::Image ? 1024 : estimate(f.bytes);
         total += count;

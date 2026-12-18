@@ -7,12 +7,13 @@
     "model": {
       "enabled": false,
       "endpoint": "http://127.0.0.1:8888/v1/chat/completions",
-      "credential_env": "",
+      "model": "chat-model",
+      "api_key": "",
+      "api_key_env": "",
       "stream": true,
       "images": false,
       "extra_body": {},
-      "timeout_ms": 30000,
-      "name": "chat-model"
+      "timeout_ms": 30000
     },
     "prompt": {
       "files": [],
@@ -54,7 +55,8 @@
         "tts": {
           "endpoint": "http://127.0.0.1:8082/v1/audio/speech",
           "model": "synthesizer",
-          "credential_env": "",
+          "api_key": "",
+          "api_key_env": "",
           "voice": "default",
           "mode": "wav",
           "timeout_ms": 30000
@@ -65,7 +67,8 @@
         "stt": {
           "endpoint": "http://127.0.0.1:8081/v1/audio/transcriptions",
           "model": "recognizer",
-          "credential_env": "",
+          "api_key": "",
+          "api_key_env": "",
           "mode": "recording",
           "language": "",
           "server_vad": false,

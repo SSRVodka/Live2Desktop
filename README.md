@@ -18,7 +18,7 @@ cmake --build build --config Release --target Live2Desktop --parallel 4
 ```
 
 1. Launch `Live2Desktop` in `build/bin` (`build/bin/Release` with Visual Studio). The avatar works offline. Use the tray menu to **Switch** characters or choose **Geometry Edit** to move and resize the window. For long lists, open **Switch → All characters…** to scroll through the full catalog.
-2. Open **Service settings**. Set `enabled` to `true` under `agent.model`, `agent.physical.hearing` (microphone) or `agent.physical.speech` (voice). Replace the sample endpoints, model names and voice with yours. For authentication, set `credential_env` to the name of an environment variable holding your key. Save and restart.
+2. Open **Service settings**. Set `enabled` to `true` under `agent.model`, `agent.physical.hearing` (microphone) or `agent.physical.speech` (voice). Replace the sample endpoints, model names and voice with yours. For authentication, set `api_key_env` to an environment variable name or enter `api_key` directly in your personal settings. Direct keys are saved as plain text. Save and restart.
 3. Open **Chat**. Type a message or click **Record** and then **Stop**. With image input enabled, press `Ctrl+O` to attach a picture. Use `/say Hello` to try voice output or `/clear` to clear the conversation.
 
 Use **Load template** for a full example. Set `agent.logging.event_level` to `debug` to trace streaming events in the console.

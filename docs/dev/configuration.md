@@ -28,9 +28,9 @@ The referenced file holds the [agent object itself](libagent.md#example-agentjso
 | Field in the agent document | Meaning |
 |---|---|
 | `model.enabled` | Enable generation. Manual speech and transcription can operate independently. |
-| `model.endpoint`, `model.name` | Complete request URL including the path, and the service's model identifier |
+| `model.endpoint`, `model.model` | Complete request URL including the path, and the service's model identifier |
 | `model.stream`, `model.images` | Request streaming output and allow supported image inputs independently |
-| `model.extra_body` | Additional provider parameters such as `{"reasoning_effort": "low"}` where supported. The provider merges these fields into the request, reserving `model`, `messages`, `stream`, `tools` and `api_key`. |
+| `model.extra_body` | Additional provider parameters such as `{"reasoning_effort": "low"}` where supported. The provider merges these fields into the request, reserving `model`, `messages`, `stream`, `tools`, `api_key` and `api_key_env`. |
 | `prompt.files`, `prompt.text` | Read the files in order and append inline instructions. |
 | `context.max_tokens`, `context.reserved_output_tokens` | Total model budget and the portion reserved for a response |
 | `context.compact` | Set `threshold` and `target` as fractions of the remaining input budget. Keep `preserve_recent_turns` complete turns where space permits. |
@@ -57,7 +57,7 @@ A headless build excludes screenshots even when settings request them. Missing d
 
 ### Speech and listening
 
-The two directions are independent. Each service supplies its own `endpoint`, `model`, optional `credential_env` and timeout.
+The two directions are independent. Each service supplies its own `endpoint`, `model`, credentials and timeout.
 
 | Field | Behavior |
 |---|---|
@@ -69,12 +69,18 @@ The two directions are independent. Each service supplies its own `endpoint`, `m
 
 See [speech routing](speech.md) for user-triggered recording, native audio, device ownership and interruption.
 
+## Service credentials
+
+Chat (`model`), transcription (`physical.hearing.stt`) and synthesis (`physical.speech.tts`) use the same fields. Set `api_key_env` to an environment variable name or set `api_key` to the key itself. Leave both empty for an unauthenticated service. Supplying both values is an error.
+
+Direct keys are stored in plain text. Use the personal file shown in **Service settings**. Keep the tracked template free of secrets because it is embedded in the application. The client sends credentials in the authorization header.
+
 ## Load, edit and apply
 
 1. Start with an editable offline template when settings are absent. Resolve the inline object or file before validating agent options. Opening the editor starts no service, listener or process.
 2. Validate using the same path at startup and on save. Report the document and field path on error. Preserve the last valid file and active session.
 3. Use the complete service URL and positive timeouts. Allow local loopback HTTP for development. Use protected transport for remote endpoints and a WebSocket endpoint for live transcription.
-4. Resolve only enabled services' credentials. Each `credential_env` names an environment variable. Leave it empty for an unauthenticated local service. The desktop disables a route with a missing credential. Standalone `Agent::open` reports a configuration error. Keep resolved secrets out of configuration, snapshots and logs.
+4. Resolve environment variables only for enabled services. If a named variable is missing, the desktop disables that service and standalone `Agent::open` reports a configuration error. Keep resolved secrets out of snapshots and logs.
 5. Save changes atomically in the document being edited. Keep an external file reference intact. Use one settings snapshot per running session. Apply saved service changes on restart.
 
 ## Current desktop build

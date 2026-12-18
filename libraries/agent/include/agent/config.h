@@ -6,7 +6,7 @@
 #include <vector>
 
 struct Endpoint {
-    std::string endpoint, model, credentialEnv, api_key;
+    std::string endpoint, model, api_key_env, api_key;
     int timeoutMs = 30000;
     explicit operator bool() const { return !endpoint.empty(); }
 };

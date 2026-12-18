@@ -52,8 +52,13 @@ void save(const QString& text) {
     const auto bytes = text.toUtf8();
     ModuleConfig::parse(bytes.toStdString(), QFileInfo(path()).absolutePath().toStdString());
     QSaveFile file(path());
-    if (!QDir().mkpath(QFileInfo(path()).absolutePath()) || !file.open(QIODevice::WriteOnly) ||
-        file.write(bytes) != bytes.size() || !file.commit())
+    if (!QDir().mkpath(QFileInfo(path()).absolutePath()) || !file.open(QIODevice::WriteOnly))
+        throw std::runtime_error("Cannot open settings.json for writing");
+#ifdef Q_OS_UNIX
+    if (!file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner))
+        throw std::runtime_error("Cannot restrict settings.json permissions");
+#endif
+    if (file.write(bytes) != bytes.size() || !file.commit())
         throw std::runtime_error("Cannot save settings.json");
 }
 void edit(QWidget* owner) {
@@ -63,7 +68,7 @@ void edit(QWidget* owner) {
     QVBoxLayout layout(&dialog);
     auto* help =
         new QLabel("Set enabled to true for model, hearing or speech. Enter each endpoint, model "
-                   "and voice. If a key is required, put its environment variable name in credential_env.\n"
+                   "and voice. Use api_key_env for an environment variable or api_key for a plaintext key.\n"
                    "Choose off, error, warn, info or debug for event_level. Save and restart to apply.");
     help->setWordWrap(true);
     layout.addWidget(help);

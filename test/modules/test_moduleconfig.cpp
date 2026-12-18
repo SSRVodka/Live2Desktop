@@ -42,13 +42,13 @@ int main() {
     CHECK(rejected());
     auto& a = j["agent"];
     a["model"] = {
-        {"name", "chat"}, {"endpoint", "https://example.org/chat"}, {"credential_env", "L2D_TEST_TOKEN"}};
+        {"model", "chat"}, {"endpoint", "https://example.org/chat"}, {"api_key_env", "L2D_TEST_TOKEN"}};
     a["mcp"] = {{"enabled", true}, {"servers", {{"disabled", {{"enabled", false}}}}}};
     CHECK(ModuleConfig::parse(j.dump()).llm.extraBody == "{}");
     auto& extra = a["model"]["extra_body"];
     extra = Json::array();
     CHECK(rejected());
-    for (auto field : {"model", "messages", "stream", "tools", "api_key"}) {
+    for (auto field : {"model", "messages", "stream", "tools", "api_key", "api_key_env"}) {
         extra = {{field, "override"}};
         CHECK(rejected());
     }
@@ -61,6 +61,14 @@ int main() {
     qputenv("L2D_TEST_TOKEN", "private-test-key");
     auto active = ModuleConfig::parse(j.dump());
     CHECK(active.resolveCredentials().empty() && active.llm.api_key == "private-test-key" && !active.tts);
+    CHECK(active.llm.model == "chat");
+    a["model"]["api_key"] = "direct-chat";
+    CHECK(rejected());
+    a["model"]["api_key_env"] = "";
+    auto direct = ModuleConfig::parse(j.dump());
+    CHECK(direct.resolveCredentials().empty() && direct.llm.api_key == "direct-chat");
+    a["model"]["api_key"] = "bad\r\nheader";
+    CHECK(rejected());
     a.erase("model");
     auto& physical = a["physical"];
     auto& stt = physical["hearing"]["stt"];
@@ -75,5 +83,20 @@ int main() {
         {"auto_speak", false},
         {"tts", {{"model", "test"}, {"endpoint", "https://example.org/speech"}, {"voice", "sample"}}}};
     CHECK(ModuleConfig::parse(j.dump()).tts && !ModuleConfig::parse(j.dump()).autoSpeak);
+    auto& tts = physical["speech"]["tts"];
+    tts["api_key"] = "direct-tts";
+    stt["api_key_env"] = "L2D_TEST_TOKEN";
+    auto speech = ModuleConfig::parse(j.dump());
+    CHECK(speech.resolveCredentials().empty() && speech.tts.api_key == "direct-tts" &&
+          speech.stt.api_key == "private-test-key");
+    tts["api_key_env"] = "L2D_TEST_TOKEN";
+    CHECK(rejected());
+    tts.erase("api_key");
+    stt["api_key"] = "direct-stt";
+    CHECK(rejected());
+    stt.erase("api_key_env");
+    speech = ModuleConfig::parse(j.dump());
+    CHECK(speech.resolveCredentials().empty() && speech.stt.api_key == "direct-stt" &&
+          speech.tts.api_key == "private-test-key");
     CHECK(writeJson(file, j) && readJson(file).dump().find("private-test-key") == std::string::npos);
 }

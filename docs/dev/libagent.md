@@ -188,7 +188,7 @@ flowchart TB
 3. Commit the checkpoint atomically. Reuse the prompt, checkpoint and tool ordering between compactions to preserve a stable request prefix.
 4. If compaction fails, retain the previous checkpoint and all originals. Retry with the existing context only if it fits. Otherwise report a context limit error. An explicit `/compact` uses the same procedure.
 
-The built-in provider keeps tool exchanges and required reasoning fields together during a turn. Later turns use the final answer. Provider continuation data is stored separately from display records and excluded from retrieval, speech and logs.
+The built-in provider includes tool exchanges during the active turn. Later turns retain the final answer. When a request advertises tools, each assistant message in the model context carries its saved `reasoning_content` if available, including answers without tool calls. Requests without tools omit reasoning. The library stores this data separately from display records and excludes it from search, speech and logs.
 
 The chat view updates one row per tool call ID, including its status, result and associated images. Merge live events with saved rows by stable IDs. Reopening the window or restoring a conversation reads history without repeating requests or tool effects.
 
@@ -253,7 +253,7 @@ The [configuration guide](configuration.md) defines field ownership and validati
 }
 ```
 
-Resolve the agent file relative to the host settings file. Resolve prompt and skill paths relative to the document that declares them. The host owns appearance, window placement and device selection. The library validates the agent document and accepts an application data directory for the database and attachments. Store credentials in environment variables and configure their names through `credential_env`.
+Resolve the agent file relative to the host settings file. Resolve prompt and skill paths relative to the document that declares them. The host owns appearance, window placement and device selection. The library validates the agent document and accepts an application data directory for the database and attachments. Choose either `api_key_env` or `api_key` for each [authenticated service](configuration.md#service-credentials).
 
 ### Example agent.json
 
@@ -265,8 +265,9 @@ This example assumes a local chat service, an existing prompt file and a skills 
   "model": {
     "enabled": true,
     "endpoint": "http://127.0.0.1:8888/v1/chat/completions",
-    "name": "chat-model",
-    "credential_env": "",
+    "model": "chat-model",
+    "api_key": "",
+    "api_key_env": "",
     "stream": true,
     "images": false,
     "extra_body": {}
