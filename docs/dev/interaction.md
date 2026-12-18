@@ -1,5 +1,7 @@
 # Multimodal sessions, agents and events
 
+> This page describes the current implementation. See the [Stage 10 proposal](libagent.md#public-api-and-hooks) for the planned libagent event contract.
+
 Event contract for the [multimodal library](architecture.md). A conversation can outlive a dialog, a character and an individual request.
 
 ## Inside the library
@@ -80,10 +82,6 @@ Each conversation uses one backend. These profiles illustrate possible backend f
 4. **Cancel or close.** Invalidate local operations immediately, request remote cancellation where available and detach on close. Selecting another backend starts a new conversation.
 
 [BuiltinAgent](../../src/modules/chat/builtinAgent.cpp) implements the desktop backend. [SessionAdapter](../../src/modules/sessionAdapter.cpp) connects the session to audio services and the GUI. An embedding host can supply an external backend that outlives the adapter. The built-in chat loop keeps history in memory and runs MCP tools on a worker. [RemoteAgent](../../libraries/interaction/include/interaction/remote_agent.h) passes the conversation ID and current input to a host transport. It can accept a restored view without replaying tools. Only the selected backend may continue a tool turn. Reopening chat reads a snapshot. Switching avatar models preserves the active run, tool calls and audio position.
-
-Consider [LangGraph persistence](https://docs.langchain.com/oss/python/langgraph/persistence) behind this interface if conversations need durable checkpoints or resumption after a crash. The desktop stays independent of the backend's memory format.
-
-The [proposed backend contract](agent-backends.md) describes how a framework adapter or the standalone built-in agent can own a complete run. It includes the tool event contract and the boundaries between stored history, provider context and the chat view.
 
 ## Concurrent output
 

@@ -1,5 +1,7 @@
 # Speech services and playback
 
+> This page describes the current implementation. See the [Stage 10 proposal](libagent.md#speech-listening-and-physical-tools) for the planned libagent speech and listening policies.
+
 The [desktop](architecture.md) uses independent speech services. Recognizers and synthesizers may run on the same machine or on different hosts. Each has its own endpoint, model, capability settings and timeout. Keep inference libraries, model loading and provider-specific parameters in the service.
 
 ## Provider-independent speech contract

@@ -1,5 +1,7 @@
 # Configuration for multimodal sessions
 
+> This page describes the current implementation. See the [Stage 10 proposal](libagent.md#configuration) for the planned libagent settings format.
+
 The [desktop](architecture.md#live2desktop-integration) configures the agent, transcription and synthesis independently. A text-only agent needs only its own profile. An application with its own agent can use either speech service on its own.
 
 ## Ownership

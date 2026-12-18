@@ -1,5 +1,7 @@
 # Live2Desktop and the multimodal agent library
 
+> This page describes the current implementation. See the [Stage 10 proposal](libagent.md) for the planned libagent architecture.
+
 ## Background and purpose
 
 The event-driven library lets agents **interact in real time through text, speech and images**. While an avatar speaks, the agent can generate the next part of its answer and run tools. The user can interrupt at any point.
