@@ -4,6 +4,7 @@
 #include "gui/chatBox.h"
 #include "gui/theme.h"
 #include "gui/configDialog.h"
+#include "gui/mainWindow.h"
 #include "modules/sessionAdapter.h"
 #include "config/jsonFile.h"
 #include "config/settings.h"
@@ -328,13 +329,42 @@ int main(int argc, char** argv) {
     ConfigDialog reopenedEditor;
     reopenedEditor.setCurrentModel("Hiyori");
     CHECK(reopenedEditor.motionList->count() == editor.motionList->count());
-    AnimeWidget changed;
-    changed.initialModel("Hiyori");
-    changed.show();
+    qunsetenv("HYPRLAND_INSTANCE_SIGNATURE");
+    ModelCatalog catalog{{"Hiyori"}, "Hiyori", ""};
+    mainWindow avatar(catalog, adapter);
+    avatar.show();
     QTest::qWait(200);
-    CHECK(rendered(changed));
+    CHECK(rendered(*avatar.findChild<AnimeWidget*>()));
     CHECK(edited.at("FileReferences").at("Motions").at("Idle").empty());
     CHECK(edited.at("label") == "猫");
     CHECK(edited.at("FileReferences").at("Moc") == "Hiyori.moc3");
+    const auto before = settings::read();
+    bool survived = false;
+    QTimer::singleShot(0, [&] {
+        for (int mode = 0; mode < 3; ++mode) {
+            auto dismiss = [&] {
+                auto* dialog = app.activeModalWidget();
+                if (auto* text = dialog->findChild<QPlainTextEdit*>())
+                    text->clear();
+                if (mode == 1)
+                    QTest::keyClick(dialog, Qt::Key_Escape);
+                else if (mode == 2)
+                    dialog->close();
+                else if (auto* model = qobject_cast<ConfigDialog*>(dialog))
+                    model->closeBtn->click();
+                else
+                    dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();
+            };
+            QTimer::singleShot(0, dismiss);
+            QMetaObject::invokeMethod(&avatar, "config");
+            QTimer::singleShot(0, dismiss);
+            settings::edit(&avatar);
+        }
+        QTimer::singleShot(50, [&] {
+            survived = avatar.isVisible() && !app.quitOnLastWindowClosed();
+            QMetaObject::invokeMethod(&avatar, "exitApp");
+        });
+    });
+    CHECK(app.exec() == 0 && survived && settings::read() == before);
     fs::current_path(original);
 }

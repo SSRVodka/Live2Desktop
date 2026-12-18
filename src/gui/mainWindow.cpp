@@ -24,6 +24,8 @@ using namespace agent;
 
 mainWindow::mainWindow(ModelCatalog& catalog, SessionAdapter& adapter)
     : systemTray(new QSystemTrayIcon(this)), catalog(catalog), adapter(adapter) {
+    // The avatar is a tool window. Only explicit shutdown should stop the tray app.
+    qApp->setQuitOnLastWindowClosed(false);
     setupUi(this);
     setAttribute(Qt::WA_TranslucentBackground);
 
@@ -164,7 +166,7 @@ void mainWindow::switchClicked(QAction* curAct) {
 void mainWindow::geoEditMode(bool enter) { platformHelper.edit(enter); }
 
 void mainWindow::config() {
-    ConfigDialog dialog(0);
+    ConfigDialog dialog(this);
     dialog.setCurrentModel(QString::fromStdString(catalog.current));
     dialog.exec();
 }
@@ -192,7 +194,7 @@ void mainWindow::closeEvent(QCloseEvent* e) {
 }
 
 void mainWindow::aboutAuthor() {
-    QMessageBox::about(0, tr("About me & my program"),
+    QMessageBox::about(this, tr("About me & my program"),
                        QString("<h2>%1</h2>"
                                "<p>Copyright &copy; 2023-2025 SSRVodka Inc. "
                                "%1 is a small application that "
