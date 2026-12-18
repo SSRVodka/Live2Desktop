@@ -135,6 +135,33 @@ Call [Session](../../libraries/interaction/include/interaction/session.h) on one
 
 The session identifies the source. Each modality starts at sequence zero within its operation. A `Flow::Full` result leaves the frame available for retry.
 
+## Event logging
+
+The library classifies events, filters them by severity and formats their metadata. A host chooses the threshold and supplies a destination per session. Logging is opt-in for library consumers. The [desktop](configuration.md#settings-schema) defaults to `info`.
+
+| Threshold | Additional events included |
+|---|---|
+| `off` | None |
+| `error` | Failed runs |
+| `warn` | Recoverable input, validation and speech failures |
+| `info` | Run, tool, capture, speech and playback transitions, including final transcripts |
+| `debug` | Text deltas, committed spans, partial transcripts, audio and image events |
+
+C++ hosts subscribe an [EventLog](../../libraries/interaction/include/interaction/logging.h) alongside other listeners.
+
+```cpp
+session.subscribe(interaction::EventLog{
+    interaction::EventLevel::Info,
+    [](interaction::EventLevel level, const std::string& line) {
+        std::clog << static_cast<int>(level) << " " << line << '\n';
+    }
+});
+```
+
+C hosts call [ia_set_event_log](../../libraries/interaction/include/interaction/interaction.h) outside callbacks. Pass `IA_LOG_OFF` with a null sink to detach it.
+
+The sink receives the severity separately from a line such as `event=PlaybackStarted sequence=17 run=9 operation=42`. Sequence numbers count all events before filtering. Only these four fields reach the sink. Text, credentials, tool arguments, raw error messages and media stay out of the log. The callback runs on the session executor. Copy the line before queueing it for asynchronous output.
+
 ## Ordering and interruption
 
 - Accept an event only for the current operation and a legal phase. Drop duplicates. A gap fails the operation. Never replay speech or tool effects from a snapshot.

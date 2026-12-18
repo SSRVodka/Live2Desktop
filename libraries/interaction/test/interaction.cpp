@@ -1,6 +1,8 @@
 #include "interaction/session.h"
+#include "interaction/logging.h"
 #include "interaction/remote_agent.h"
 #include <iostream>
+#include <stdexcept>
 using namespace interaction;
 #define CHECK(x)                                                                                             \
     do {                                                                                                     \
@@ -27,6 +29,23 @@ struct Host : IAgentBackend, SessionServices {
     }
 };
 int main() {
+    const Frame audio{Modality::Audio, "private audio"};
+    for (auto threshold : {EventLevel::Off, EventLevel::Error, EventLevel::Warn, EventLevel::Info,
+                           EventLevel::Debug}) {
+        std::vector<EventLevel> levels;
+        std::string lines;
+        EventLog log{threshold, [&](EventLevel level, const std::string& line) {
+            levels.push_back(level);
+            lines += line;
+        }};
+        for (auto kind : {Kind::RunFailed, Kind::Failure, Kind::RunStarted, Kind::Audio})
+            log({kind, 42, 17, "private payload", 9, &audio});
+        CHECK(levels.size() == static_cast<size_t>(threshold) && lines.find("private") == std::string::npos);
+        for (size_t i = 0; i < levels.size(); ++i)
+            CHECK(levels[i] == static_cast<EventLevel>(i + 1));
+        if (threshold == EventLevel::Debug)
+            CHECK(lines.find("event=Audio sequence=17 run=9 operation=42") != std::string::npos);
+    }
     Stream queue(5);
     Frame frame{Modality::Audio, "1234"};
     CHECK(queue.push(frame) == Flow::Accepted && queue.push(frame) == Flow::Duplicate);
@@ -37,6 +56,9 @@ int main() {
     CHECK(queue.push(frame) == Flow::Gap && queue.drained());
     Host host;
     Session session(host, host);
+    session.subscribe(EventLog{EventLevel::Debug, [](EventLevel, const std::string&) {
+                                   throw std::runtime_error("unavailable log destination");
+                               }});
     auto pic = Frame{Modality::Image, "picture"};
     CHECK(!session.submit("describe", {pic}) && !host.run);
     host.caps.image = true;

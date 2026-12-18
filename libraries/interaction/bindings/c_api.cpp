@@ -1,16 +1,20 @@
 #include "interaction/interaction.h"
 #include "interaction/session.h"
+#include "interaction/logging.h"
 #include <cstdlib>
 #include <cstring>
 using namespace interaction;
 static_assert(static_cast<int>(Kind::Failure) == IA_FAILURE);
+static_assert(static_cast<int>(EventLevel::Debug) == IA_LOG_DEBUG);
 struct ia_session final : IAgentBackend, SessionServices {
     ia_callbacks callbacks;
+    EventLog log;
     Session session{*this, *this};
     Operation current = 0;
     int depth = 0;
     explicit ia_session(ia_callbacks cb) : callbacks(cb) {
         session.subscribe([this](const Event& e) {
+            log(e);
             if (e.kind == Kind::RunCompleted || e.kind == Kind::RunFailed || e.kind == Kind::RunCancelled)
                 current = 0;
             if (e.frame) {
@@ -71,6 +75,23 @@ ia_status ia_open(const ia_callbacks* cb, ia_session** out) {
     } catch (...) {
         return IA_ERROR;
     }
+}
+ia_status ia_set_event_log(ia_session* s, int threshold, ia_log_sink sink, void* user) {
+    if (!s || threshold < IA_LOG_OFF || threshold > IA_LOG_DEBUG || (threshold && !sink))
+        return IA_INVALID;
+    if (s->depth)
+        return IA_BUSY;
+    return protect(s, [&] {
+        if (threshold == IA_LOG_OFF)
+            s->log = {};
+        else {
+            auto write = [sink, user](EventLevel level, const std::string& line) {
+                sink(user, static_cast<int>(level), line.c_str());
+            };
+            s->log = {static_cast<EventLevel>(threshold), write};
+        }
+        return IA_OK;
+    });
 }
 ia_status ia_submit(ia_session* s, const char* p, size_t n) {
     if (!p || !n)

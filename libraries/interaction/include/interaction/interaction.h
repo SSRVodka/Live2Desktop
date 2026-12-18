@@ -50,8 +50,13 @@ typedef struct {
     uint32_t capabilities;
     void (*input)(void*, uint64_t operation, const ia_frame*);
 } ia_callbacks;
+typedef enum { IA_LOG_OFF, IA_LOG_ERROR, IA_LOG_WARN, IA_LOG_INFO, IA_LOG_DEBUG } ia_log_level;
+// The line contains metadata only and expires when the callback returns.
+typedef void (*ia_log_sink)(void* user, int level, const char* line);
 uint32_t ia_version(void);
 ia_status ia_open(const ia_callbacks*, ia_session**);
+// Set outside callbacks. IA_LOG_OFF detaches the previous sink.
+ia_status ia_set_event_log(ia_session*, int threshold, ia_log_sink, void* user);
 ia_status ia_submit(ia_session*, const char*, size_t);
 ia_status ia_submit_frame(ia_session*, const char* text, size_t length, const ia_frame*);
 ia_status ia_output(ia_session*, uint64_t operation, const ia_frame*);
