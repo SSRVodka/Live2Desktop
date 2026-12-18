@@ -1,6 +1,6 @@
 # libagent design
 
-**Stage 10 proposal for review.** The [current architecture](architecture.md) still builds the interaction library separately and compiles the built-in agent into Live2Desktop. This document describes the proposed replacement. The API and configuration examples are illustrative.
+**Stage 10 proposal for review.** This document defines the library boundary and public API. See the [system overview](architecture.md) for desktop integration and the [current build](architecture.md#distribution-and-reuse) for runnable examples. The API and configuration examples below are proposals.
 
 ## Purpose
 
@@ -8,7 +8,7 @@ An avatar should be able to explain a diagram while drawing it, show the image a
 
 We propose two deliverables. **libagent** is a reusable C++17 library that owns the agent and its sessions. **Live2Desktop** is a Qt 5 application that connects to the same public API available to any other host. It renders Live2D characters and presents the conversation.
 
-The agent and interaction runtime ship together. This removes the backend selector, framework adapters and `IAgentBackend` from the target design. Applications extend the agent by registering model providers, tools and physical capabilities. A text-only application can run without Qt, Cubism, audio devices or a display.
+The agent and interaction runtime ship together. Applications extend the agent by registering model providers, tools and physical capabilities. A text-only application can run without Qt, Cubism, audio devices or a display.
 
 ## Architecture
 
@@ -52,11 +52,11 @@ flowchart TB
 | Physical coordinator | Speech and listening policies, action lifetimes, resource conflicts and interruption |
 | Live2Desktop | Settings editor, chat, microphone and speaker adapters, tray, hotkeys, window placement, avatar rendering and lip sync |
 
-A conversation has a durable ID. Opening it creates a live session. Each accepted input starts a run, which can span several model requests and tool calls. Speech and physical actions have their own operation IDs and may outlive generation. Switching the displayed character preserves all of these identities.
+A conversation has a durable ID. Opening it creates a live session. Each accepted model turn starts a run, which can span several model requests and tool calls. Speech and physical actions have their own operation IDs and may outlive generation. Switching the displayed character preserves all of these identities.
 
 ## Public API and hooks
 
-A host uses `Agent` for setup, `Session` for commands and snapshots, and hooks to observe or influence specific operations. The extension API registers implementations with the agent. Live2Desktop uses these interfaces without reaching into the database or runtime.
+See the [event guide](interaction.md) for ordering, interruption and subscription recovery. A host uses `Agent` for setup, `Session` for commands and snapshots, and hooks to observe or influence specific operations. The extension API registers implementations with the agent. Live2Desktop uses these interfaces without reaching into the database or runtime.
 
 ```cpp
 auto agent = Agent::open("agent.json");
@@ -109,7 +109,7 @@ Each event carries a stable type ID, payload version, timestamp and sequence num
 
 ## Speech, listening and physical tools
 
-Speech and listening are intrinsic capabilities. They work without a model tool call. The host can also request speech or start listening explicitly when model generation is disabled.
+[Speech and listening](speech.md) are intrinsic capabilities. They work without a model tool call. The host can also request speech or start listening explicitly when model generation is disabled.
 
 | Capability | Trigger | Behavior |
 |---|---|---|
@@ -199,7 +199,7 @@ All three implementations and their platform code live in libagent. Live2Desktop
 
 ## Configuration
 
-Live2Desktop accepts an inline `agent` object or a path to a standalone agent document. A standalone consumer can load the same document directly. The following two host configurations are equivalent when `agent.json` contains the inner object in the first example.
+The [configuration guide](configuration.md) defines field ownership and validation. Live2Desktop accepts an inline `agent` object or a path to a standalone agent document. A standalone consumer can load the same document directly. The following two host configurations are equivalent when `agent.json` contains the inner object in the first example.
 
 ```json
 {
@@ -271,10 +271,10 @@ This example assumes a local chat service, an existing prompt file and a skills 
 }
 ```
 
-With this example, enabling `physical.speech.enabled` starts automatic speech on the next committed answer. Set `auto_speak` to `false` for manual playback only. Enabling `physical.hearing.enabled` makes recording available when the user requests it. The two directions are independent.
+With this example, enabling `physical.speech.enabled` starts automatic speech on the next committed answer. Set `auto_speak` to `false` for manual playback only. Set `physical.hearing.enabled` to `true` to allow user-triggered recording. The two directions are independent.
 
 ## Review decisions
 
 - **Hook policy.** The proposal starts with read-only events and allow or deny decisions for tools and physical actions. A registered handler that fails or times out causes the pending request to be denied.
 - **Storage.** SQLite and separate attachment files are the proposed persistence mechanism. The host chooses the data location.
-- **Scope.** The first release covers speech, user-triggered listening and a generic asynchronous action contract. A robot controller, additional rendering engines and a framework plugin loader are outside this stage.
+- **Scope.** The first release covers speech, user-triggered listening and a generic asynchronous action contract. Hosts can supply future motion and rendering implementations.

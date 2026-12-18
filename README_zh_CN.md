@@ -25,7 +25,7 @@ cmake --build build --config Release --target Live2Desktop --parallel 4
 
 按 Enter 发送消息，按 Shift+Enter 换行。通过 **Chat options → Appearance** 切换深色或浅色主题。要自定义主题，先导出主题，修改 JSON 文件中的名称和颜色，再导入。参阅[主题配置](docs/dev/configuration.md#appearance)。
 
-## 单独使用交互库
+## 集成当前版本的交互库
 
 交互库使用 C++17，无需 Qt 或 Live2D。构建静态库时，将 `BUILD_SHARED_LIBS` 设为 `OFF`。
 
@@ -36,8 +36,8 @@ cd build-lib
 ctest -C Release --output-on-failure
 ```
 
-将智能体接入会话，订阅事件并提交请求。应用可以在播放语音的同时接收文字和图片。参阅 [C++ 示例](libraries/interaction/test/interaction.cpp)或 [C 示例](libraries/interaction/test/consumer.c)。
+示例演示了如何提交请求，并通过会话回调接收文字、图片和音频。参阅 [C++ 示例](libraries/interaction/test/interaction.cpp)或 [C 示例](libraries/interaction/test/consumer.c)。
 
 项目采用 [Apache 2.0 许可证](LICENSE.txt)。Live2D SDK 的版权归 Live2D 所有。应用还使用了 [stb](https://github.com/nothings/stb)、[nlohmann/json](https://github.com/nlohmann/json) 和 [mcp.cpp](https://github.com/SSRVodka/mcp.cpp)。
 
-[技术文档](docs/dev/architecture.md)
+[技术文档](docs/dev/architecture.md) | [libagent 接口设计草案](docs/dev/libagent.md#public-api-and-hooks)

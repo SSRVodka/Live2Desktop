@@ -1,6 +1,6 @@
 # Window placement on Hyprland
 
-The [desktop placement adapter](../../src/utils/platformWindowManager.cpp) saves the avatar rectangle separately from agent and speech settings. On Hyprland it uses native Unix sockets without launching a subprocess or installing a compositor extension.
+The [desktop placement adapter](../../src/utils/platformWindowManager.cpp) saves the avatar rectangle independently of the [agent configuration](configuration.md). On Hyprland it uses native Unix sockets without launching a subprocess or installing a compositor extension.
 
 ## Why placement needs a platform adapter
 
@@ -18,7 +18,7 @@ For **Windows and stacking window managers on X11**, keep the existing [Qt Widge
 
 ## Native IPC lifecycle
 
-Use an asynchronous Qt adapter behind a small placement interface. Keep socket names, Lua syntax, monitors and window addresses out of the interaction controller. Under `$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/`, the [Hyprland IPC protocol](https://wiki.hypr.land/ipc/) exposes two sockets.
+Use an asynchronous Qt adapter behind a small placement interface. Keep socket names, Lua syntax, monitors and window addresses inside the desktop placement adapter. Under `$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/`, the [Hyprland IPC protocol](https://wiki.hypr.land/ipc/) exposes two sockets.
 
 - `.socket.sock` handles individual requests such as `j/clients` and `j/monitors`. Direct IPC still uses the compositor's command grammar. Use the [window dispatchers](https://wiki.hypr.land/0.57.0/configuring/core/dispatchers/) for float, resize and move, with explicit targets and absolute coordinates.
 - `.socket2.sock` carries lifecycle events. Subscribe when attaching the widget and request a fresh snapshot after connection. The `movewindow` event reports a workspace change. Pixel movement needs a separate geometry readback.

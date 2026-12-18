@@ -25,7 +25,7 @@ If your settings only show `schema_version`, choose **Load template**. Set `logg
 
 Press Enter to send or Shift+Enter for a new line. Open **Chat options → Appearance** to switch between Dark and Light. To create a custom theme, export one, change its name and colors in the JSON file, then import it. [Theme fields](docs/dev/configuration.md#appearance)
 
-## Use the interaction library
+## Embed the current library
 
 Build the C++17 library without Qt or Live2D. Set `BUILD_SHARED_LIBS=OFF` for a static library.
 
@@ -36,8 +36,8 @@ cd build-lib
 ctest -C Release --output-on-failure
 ```
 
-Connect your agent to a session, subscribe to events and submit a turn. Your app can play speech while text and images arrive. Start with the [C++ example](libraries/interaction/test/interaction.cpp) or [C example](libraries/interaction/test/consumer.c).
+See how to submit a turn and receive text, images and audio through session callbacks in the [C++ example](libraries/interaction/test/interaction.cpp) or [C example](libraries/interaction/test/consumer.c).
 
 [Apache 2.0 license](LICENSE.txt). Live2D retains copyright in its SDK. The app also uses [stb](https://github.com/nothings/stb), [nlohmann/json](https://github.com/nlohmann/json) and [mcp.cpp](https://github.com/SSRVodka/mcp.cpp).
 
-[Technical documentation](docs/dev/architecture.md)
+[Technical documentation](docs/dev/architecture.md) | [Proposed libagent API](docs/dev/libagent.md#public-api-and-hooks)

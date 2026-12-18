@@ -1,173 +1,112 @@
-# Live2Desktop and the multimodal agent library
+# Live2Desktop and libagent
 
-> This page describes the current implementation. See the [Stage 10 proposal](libagent.md) for the planned libagent architecture.
+This guide describes the proposed Stage 10 architecture. For the code available today, see [building and embedding the current library](#distribution-and-reuse) and [desktop settings](configuration.md#current-desktop-build).
 
 ## Background and purpose
 
-The event-driven library lets agents **interact in real time through text, speech and images**. While an avatar speaks, the agent can generate the next part of its answer and run tools. The user can interrupt at any point.
+Imagine asking a desktop character to explain a solar eclipse and draw it. The character can start speaking while a tool draws the illustration, show the image as soon as it arrives and continue explaining. If the user interrupts, the microphone can take over without waiting for the drawing to finish.
 
-In a sequential agent workflow, the application waits for one step to finish before presenting the next. If a voice client waits for the entire answer before requesting speech, the avatar stays silent while text appears in chat. A slow tool call can make that pause long enough to break the sense of a live conversation.
-
-Suppose a user asks, "Explain a solar eclipse and draw it." The avatar can begin explaining how the Moon moves between Earth and the Sun while a drawing tool prepares the illustration and the agent generates the next sentence. The image can appear as soon as it is ready. If the user interrupts, the avatar can stop speaking immediately.
-
-The library [coordinates these activities](interaction.md#concurrent-output) across agent frameworks. The backend decides which work can proceed independently. The library delivers each output when it is ready and keeps related streams in sync. Live2Desktop is the first host.
+A sequential loop makes the user wait for each step. The [libagent design](libagent.md) lets generation, tool execution, playback and physical actions progress independently. Live2Desktop is the first host. A second host can use the same agent without a GUI, avatar or audio device.
 
 ## System architecture
 
-A host opens a session, attaches an agent backend for conversation and supplies input. The library returns typed events and output streams. A text-only application can use the same session API without initializing audio, Qt or a renderer.
-
-Each host runs its own library instance. The arrows show two-way communication, including calls within one process.
-
 ```mermaid
 flowchart TB
-    subgraph Hosts["Host applications"]
-        Desktop["Live2Desktop (Qt)<br/>Chat, devices and Live2D"]
-        Other["Other applications<br/>Agent clients and services"]
+    Desktop["Live2Desktop"] <--> API
+    Other["Other applications"] <--> API
+    subgraph Agent["libagent"]
+        API["Agent, Session, public hooks and extensions"]
+        API <--> Runtime["Session and run state"]
+        Runtime <--> Context["Prompts, skills and context compaction"]
+        Context <--> History["History and media"]
+        Runtime <--> Provider["Model provider"]
+        Runtime <--> Tools["Tool registry"]
+        Runtime <--> Events["Ordered events and streams"]
+        Events <--> Physical["Physical coordinator"]
+        Tools -->|Physical actions| Physical
+        API <--> Events
     end
-
-    subgraph Library["Event-driven multimodal library (C++17)"]
-        API["Session API<br/>Commands and typed events<br/>Input and output streams"]
-        Control["Interaction controller<br/>Ordering and cancellation<br/>Session and turn state"]
-        Media["Stream processing<br/>Text, audio and images<br/>Buffers and timing"]
-        Agent["IAgentBackend<br/>Runs, tools and capabilities"]
-        Speech["OpenAI protocol codecs<br/>Optional speech processing"]
-
-        API <--> Control
-        API <--> Media
-        Control <--> Agent
-        Media <--> Agent
-        Media <--> Speech
-    end
-
-    Local["Built-in agent<br/>Chat API and MCP"]
-    Framework["Framework adapter<br/>Local or remote agent"]
-    Custom["Custom agent<br/>Provided by host"]
-    Audio["Audio service<br/>HTTP and optional Realtime"]
-
-    Desktop <--> Library
-    Other <--> Library
-    Agent <--> Local
-    Agent <--> Framework
-    Agent <--> Custom
-    Speech <--> Transport[Host transport] <--> Audio
-
-    classDef host fill:#eff6ff,stroke:#3973b7,color:#183552
-    classDef core fill:#e1f6ef,stroke:#168270,color:#0d4138
-    classDef port fill:#ffffff,stroke:#168270,color:#0d4138
-    classDef service fill:#fff5df,stroke:#b37a24,color:#513719
-    class Desktop,Other,Transport host
-    class Control,Media core
-    class API,Agent,Speech port
-    class Local,Framework,Custom,Audio service
-    style Hosts fill:#f8faff,stroke:#a7c2e5,color:#183552
-    style Library fill:#f2fcf9,stroke:#168270,stroke-width:2px,color:#0d4138
+    Provider <--> Model["Model service"]
+    Tools <--> MCP["MCP servers"]
+    Physical <--> Voice["Speech services and host devices"]
 ```
 
-| Layer | Responsibilities | Deployment |
+| Boundary | Responsibility | Extension point |
 |---|---|---|
-| Host application | User input, devices, presentation, settings and window placement | Live2Desktop uses Qt and Live2D. Other hosts supply their own adapters. |
-| Multimodal library | Session state, event ordering, streams, cancellation and agent integration | C++17 in the host process, independent of UI, renderer and inference frameworks |
-| Agents and inference services | Conversation memory, tools and model execution | Embedded agent logic or local and remote services. Chat, recognition and synthesis can run in different places. |
+| Application | Configure the agent, present the conversation, own devices and supply the application data directory | Public commands, snapshots, [hooks](interaction.md) and device adapters |
+| libagent | Run conversations, manage context and tools, deliver media and coordinate physical actions | Model providers, registered tools and physical capabilities |
+| External services | Perform inference or execute requested operations | Provider protocols, [speech endpoints](speech.md) and MCP |
+
+The host opens an agent from [inline settings or an agent file](configuration.md). It opens or resumes a conversation and submits new input. The library owns model requests, retries, tool continuation and persistence. Applications can use the same interfaces through a versioned C ABI or typed C++ wrappers.
 
 ### What the library owns
 
-- **Session API.** Expose commands, subscriptions, snapshots and stream handles. Build the Qt-free C++17 library as a DLL, a shared object or a static library. For independent binary consumers, use a versioned C ABI with opaque handles and borrowed callback buffers. Use the C++ API with a compatible compiler and runtime.
-- **Interaction controller.** Process [typed events](interaction.md) in order per session. Track turns, active operations and cancellation. The same controller can finish a run while its output is still playing.
-- **Streams.** Carry ordered text deltas, audio frames and supported visual content. Link streams to their session and operation IDs. Use bounded buffers for media and keep large payloads off the control queue. Report duplicate, full, closed, gap and invalid input through the stream API. Report run and playback transitions through session events.
-- **Audio processing.** The optional [audio module](speech.md#audio-processing) converts PCM and WAV streams in memory, buffers playback and supplies amplitude for lip sync. A text-only host can build the library without audio dependencies.
-- **Agent integration.** Select one [`IAgentBackend` implementation](interaction.md#agent-backends) per conversation. It advertises supported inputs and outputs, accepts runs and cancellation, and reports message, tool and completion events. The selected backend owns conversation history, memory, tool execution and retries. A framework adapter maps its own protocol to this contract.
+- **Session.** Serialize changes to a conversation. Assign a run ID to each accepted turn. Track recording, generation, playback and actions independently.
+- **Context.** Build the model request from ordered prompts, a stable checkpoint, recent turns, selected skills and tool definitions. Keep the [original history](libagent.md#history-and-context-compaction) available for retrieval.
+- **Tools and skills.** Load [Agent Skills](libagent.md#skill-lifecycle) on demand. Execute built-in tools, MCP calls and host extensions through one registry. The library includes the platform implementations for screenshots and command execution.
+- **Physical coordinator.** Handle [automatic and manual speech](speech.md), user-triggered listening and the lifecycle of physical actions requested through tools.
+- **Events and streams.** Publish state changes in session order. Carry media in bounded streams and expose playback progress to the host. Slow observers can recover from a snapshot.
 
 ### Routing a turn
 
-| Input and backend | Route through the library |
+| Input | Route |
 |---|---|
-| Text with an image, vision-capable agent | Send both parts in one turn. Stream the answer to the host. If a required input is unsupported, report it before starting the run. |
-| Microphone, text-only agent | Transcribe the utterance once, run the agent and synthesize committed response segments when voice output is enabled. |
-| Microphone, agent with native audio input and output | Exchange audio directly with the backend. Play the returned audio once. Treat accompanying transcripts as captions. |
-| Existing agent application using only speech | The host can submit audio for transcription or committed text for playback without starting a second agent loop. |
-
-Select input and output routes independently. For example, an agent can accept audio directly and return text for synthesis. Use the [OpenAI Audio contract](speech.md) for optional speech processing. The host resolves [configuration](configuration.md) into typed options for each session. A session requires only the capabilities its chosen route uses.
+| Text with an image | Check model capabilities before accepting the turn. Store the original image and include it in model input when supported. |
+| User starts recording | Check availability before interrupting playback. For text input, transcribe once and submit a nonempty final transcript. With the model disabled, display the transcript. |
+| Model accepts or returns audio | Choose each direction independently. Skip the corresponding speech service and treat transcripts accompanying output audio as captions. |
+| Committed answer text | Show the answer. If automatic speech is enabled, synthesize each new speakable span once, including a complete non-streamed answer. |
+| Explicit speech request | Speak the supplied text without invoking the model. Manual playback remains available with automatic speech off. |
+| Tool requests an asynchronous action | Return the accepted action ID to the model. Report the actual outcome separately, even when it arrives after generation ends. |
 
 ## Live2Desktop integration
 
 ```mermaid
 flowchart TB
-    Input["Qt chat and hotkeys<br/>Microphone"] -->|Commands and input| Session["Multimodal session"]
-    Session -->|Text and state| UI["Chat view"]
-    Session -->|Audio samples| Output["Qt audio output"]
-    Output -->|Playback position| Session
-    Session -->|Activity, cues and amplitude| Character["Character controller"]
-    Character -->|Supported actions| Engine["AvatarEngine"]
+    Input["Chat, hotkeys and microphone"] -->|Commands and PCM| Session["Public libagent API"]
+    Session -->|Snapshots and events| UI["Chat view"]
+    Session -->|Playback frames| Device["Qt audio output"]
+    Device -->|Playback position| Session
+    Session -->|Activity and amplitude| Character["Character controller"]
+    Character --> Engine["AvatarEngine"]
     Engine --> Cubism["Live2D Cubism"] --> Widget["Qt OpenGL window"]
-    Engine -.-> Future["Future renderer"]
     Widget <--> Placement["Window placement"]
-    Placement <--> Native["Qt geometry<br/>Windows and X11"]
-    Placement <--> Hypr["Unix sockets<br/>Hyprland"]
-
-    classDef host fill:#eff6ff,stroke:#3973b7,color:#183552
-    classDef core fill:#e1f6ef,stroke:#168270,color:#0d4138
-    class Input,Output,Character,Widget,UI,Placement,Engine,Cubism,Native,Hypr host
-    class Session core
+    Placement <--> Native["Qt geometry on Windows and X11"]
+    Placement <--> Hypr["Hyprland Unix sockets"]
 ```
 
-Qt owns the microphone, speaker, windows and graphics context. Qt supplies captured PCM, reports the device format and returns actual playback progress to the session. The library converts audio for each destination and computes amplitude at the reported playback position. The character controller maps that value to mouth movement and selects supported expressions for activity. Switching characters preserves the conversation, active run and playback position.
+Live2Desktop uses the public API for every agent operation. Qt owns the microphone, speaker, windows and graphics context. The host reports device formats and playback position. The library converts audio and computes amplitude for the frames actually played. The character controller maps activity and amplitude to supported expressions and mouth movements.
 
-The host chooses the renderer at composition time. A future 3D implementation can supply its own loader, surface and action capabilities. Only Cubism ships in this phase. The session never receives engine-specific parameters.
+The character, conversation and run have separate identities. Changing characters preserves the conversation, tool calls and playback position. Window placement belongs to the [desktop adapter](hyprland.md) and survives independently of the session.
 
-The [window adapter](hyprland.md) handles placement independently of the session. A host with no avatar can omit this entire presentation layer.
+### Chat presentation
+
+The Qt 5 Widgets chat window starts at 420 by 720 logical pixels where space permits. Its geometry, theme and draft are independent of the avatar. The header shows the character name and activity. Status and service errors stay separate from the transcript.
+
+The chat view combines paged history with live updates by stable ID. Update a streaming answer in place and preserve the scroll position of a reader browsing older messages. A tool row shows the call, status, result and attachments. If an asynchronous tool starts a gesture, the row can distinguish acceptance from the final action outcome. Restoring a view never repeats tool execution.
+
+### Rendering
+
+`AnimeWidget` owns frame timing, pixel dimensions, pointer input and the current graphics context. It creates one [AvatarEngine](../../src/core/avatar.h) and releases it with the context current. The Cubism implementation owns model resources, animation and drawing. A future renderer can implement the same interface.
+
+Prepare a replacement model before committing the selection. Keep the previous model on failure. A present speech amplitude, including silence, takes precedence over motion audio. Playback drain or interruption clears the override. A host that needs an explicit motion such as `point_at` can register it as a tool backed by its own renderer.
 
 ## Distribution and reuse
 
-[libraries/interaction](../../libraries/interaction) builds independently with CMake. Its headers define the public API. The host supplies an executor, network transport and device access. The library ships session coordination, backend interfaces, OpenAI protocol codecs and in-memory stream processing.
+### Current build
+
+The current checkout builds [the interaction library](../../libraries/interaction) separately. Its agent loop and MCP integration still compile into the desktop target. The [proposed public API](libagent.md#public-api-and-hooks) is a design for the unified library. Use the following commands and the checked-in headers for a working build.
 
 ```sh
 cmake -S libraries/interaction -B build-lib -DBUILD_SHARED_LIBS=ON
 cmake --build build-lib --config Release
+cmake -E chdir build-lib ctest -C Release --output-on-failure
 cmake --install build-lib --prefix ./install --config Release
 ```
 
-Set `INTERACTION_AUDIO=OFF` to omit PCM conversion and `INTERACTION_OPENAI=OFF` to omit the codecs and the nlohmann/json dependency. Consumers can use `find_package(interaction CONFIG REQUIRED)` and link the `interaction` target. Set `CMAKE_PREFIX_PATH` to the install prefix.
+Set `INTERACTION_AUDIO=OFF` to omit PCM conversion and `INTERACTION_OPENAI=OFF` to omit the codecs and their nlohmann/json dependency. Consumers can use `find_package(interaction CONFIG REQUIRED)` and link the `interaction` target. Set `CMAKE_PREFIX_PATH` to the install prefix.
 
-| Consumer | Build and interface |
-|---|---|
-| Native C++17 application | C++ API with scoped ownership. Link statically (`.lib` or `.a`) or use the shared library. |
-| Independent binary or language binding | Windows DLL or Linux `.so` with a versioned C ABI, opaque handles and explicit status codes. A C++ wrapper can use the same ABI. |
-| Headless host | Build and run without Qt, Cubism, a display, audio hardware or a bundled inference engine. Supply a backend or use individual stream operations. |
+The [C consumer](../../libraries/interaction/test/consumer.c) checks the ABI version and demonstrates callback and buffer ownership. Release copied answers with `ia_free` and call `ia_close` outside callbacks after detaching producers. The [C++ example](../../libraries/interaction/test/interaction.cpp) exercises streams, events, tools and cancellation.
 
-The [C API](../../libraries/interaction/include/interaction/interaction.h) supports host callbacks, text, images and native audio frames. Check `ia_version()` against `IA_VERSION`. Callback buffers expire on return. Release a copied answer with `ia_free`. Detach producers and call `ia_close` outside callbacks before unloading the library. The [C consumer](../../libraries/interaction/test/consumer.c) demonstrates ownership. Use the [C++ API](../../libraries/interaction/include/interaction/session.h) for capture, synthesis, tool batches and playback notifications.
+### Desktop packaging
 
-### Dependency cleanup
-
-The desktop uses Qt 5.15, Cubism Native 5-r.5, stb for textures, nlohmann/json for settings and protocol codecs, and mcp.cpp for tools. MCP carries its own HTTP header. Speech runs through [service endpoints](speech.md) and in-memory conversion. The desktop bundles no inference model, external converter or separate downloader.
-
-Linux shared desktop builds use the same relative library lookup paths before and after installation. The executable searches `$ORIGIN/../lib` and project libraries search `$ORIGIN`. For a Linux package use `cmake --install build --component Desktop --prefix pack/usr`. The install rules select current targets, resources, shaders and the clean settings template. Test packaging from a recursive checkout with an empty build directory.
-
-## Current implementation
-
-`interaction` owns session and audio processing. `application_core` retains the WAV reader for Cubism motion assets. `SessionServices` describes the operations the controller can request. `desktop` supplies Qt adapters for network, audio, workers, windows and input. `settings` converts files to C++ values. Keep Qt, Cubism and provider types out of the controller and its public interfaces.
-
-`main` owns the instance lock, catalog, service adapter and main window in that order. The adapter owns one in-memory `Session` for the lifetime of the app. The tray opens one non-modal chat window. The chat header uses the character name and activity without capturing the OpenGL surface. Hiding chat preserves the draft and the selected character. Changing the avatar preserves the agent configuration, conversation and outstanding operations.
-
-### Chat presentation
-
-The desktop uses Qt 5 Widgets. [ChatBox](../../src/gui/chatBox.cpp) handles composition and presents activity, speech and service errors separately from the conversation. [ChatModel and BubbleDelegate](../../src/gui/transcript.cpp) present the backend snapshot and the current response. Completed messages retain their timestamps. When a stream ends the model replaces its provisional row in place. Cancellation removes the unfinished suffix. Readers who scroll up stay at their current position.
-
-The chat window starts at 420 by 720 logical pixels where space permits. Qt restores its geometry independently of the avatar, subject to compositor policy. The [theme manager](../../src/gui/theme.cpp) applies a palette and widget styling to application controls. The delegate uses the same [theme values](configuration.md#appearance) for transcript painting. The OpenGL surface retains its transparent background.
-
-### Session protocol
-
-All commands and completions enter the session on the GUI thread. Each asynchronous operation gets a new ID. A completion must match both the ID and the current phase. Treat these three state machines independently.
-
-| State | Transitions and ownership |
-|---|---|
-| Generation | An accepted submission appends one user message and starts a request. Deltas extend the partial reply. A tool batch appends one result per call ID in order and resumes generation once. Cancellation or failure discards the unfinished turn. |
-| Capture | The hotkey or chat button that starts recording owns the microphone through transcription. Starting capture stops synthesis or playback. A final transcript enters chat as user text when a chat backend is enabled. With transcription alone, the chat view displays the transcript. |
-| Playback | A committed span or local `/say` starts synthesis. The first device write starts playback. The output clock drives RMS sampling. Stop, error or interruption clears it. Local `/clear` clears history and stops speech. |
-
-The Qt network adapters own pending replies. Recognition runs on a dedicated thread. One worker serializes MCP calls. Cancellation prevents queued calls from starting and discards late results. An already executing tool can still finish and produce external effects. On shutdown the adapter aborts pending network work, stops audio and waits for workers before releasing the listener and stdio clients. Process signal handlers only set a flag for the Qt event loop.
-
-### Rendering
-
-`AnimeWidget` owns frame timing, pixel dimensions, pointer input and the current GL context. It creates one `AvatarEngine` and destroys it with the context current. The Cubism Native 5-r.5 implementation owns SDK initialization, the model, textures and render targets. A future engine can provide its own loader and capabilities through this interface.
-
-Prepare a replacement model while retaining the current one. Run the selection callback only after the new assets load. Swap models only when that callback succeeds. Playback belongs to the host, so switching models continues the same audio stream. A present RMS sample, including silence, takes precedence over motion audio. Cubism applies a total gain of 6.4.
+The [desktop build](../../README.md#run-the-desktop-app) uses Qt 5.15, Cubism Native 5-r.5, stb, nlohmann/json and mcp.cpp. It ships no inference model or external audio converter. On Linux, the executable searches `$ORIGIN/../lib` and project libraries search `$ORIGIN`. Use `cmake --install build --component Desktop --prefix pack/usr` to package current targets, assets, shaders and the clean template.

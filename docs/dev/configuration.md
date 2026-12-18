@@ -1,70 +1,81 @@
-# Configuration for multimodal sessions
+# Agent and desktop configuration
 
-> This page describes the current implementation. See the [Stage 10 proposal](libagent.md#configuration) for the planned libagent settings format.
-
-The [desktop](architecture.md#live2desktop-integration) configures the agent, transcription and synthesis independently. A text-only agent needs only its own profile. An application with its own agent can use either speech service on its own.
+The [Stage 10 proposal](libagent.md#configuration) uses one agent document. The desktop can embed it in `settings.json` or reference a separate file. To configure the application built from this checkout, use the [current desktop instructions](#current-desktop-build).
 
 ## Ownership
 
-| Owner | Persistent data | What crosses the boundary |
-|---|---|---|
-| Desktop composition | Versioned user settings, selected agent, speech routes and credential references | Typed options for the selected backend and each enabled service |
-| Agent backend | Conversation history, tools in progress and any checkpoints | Conversation IDs, snapshots and [events](interaction.md) |
-| Desktop and renderer | Catalog, selected character, asset metadata and [window placement](hyprland.md) | Supported actions, playback progress and presentation state |
-| Inference service | Model files, runtime parameters and hardware choices | Service endpoint, model identifier and supported protocol features |
-
-The library accepts C++ values or their C ABI equivalents. It never locates desktop files, reads environment variables or depends on Qt settings. The desktop uses nlohmann/json for document edits, validates values in Qt-free code and supplies credentials only to the relevant adapter. Other hosts can construct sessions entirely in memory.
+| Owner | Settings and data |
+|---|---|
+| Live2Desktop | Agent document or path, application data location, device selection, character, [window placement](hyprland.md) and [appearance](#appearance) |
+| libagent | Model, prompt files, context budget, history, skills, tools, MCP, speech, listening and event verbosity |
+| Host integration | Resolve credential references, provide device adapters and select the event log destination |
+| History repository | Conversations, attachment files, call records and context checkpoints under the chosen data directory |
 
 ## Settings schema
 
-Open **Service settings** in the tray menu. On first launch the editor shows the [starter configuration](../../config/settings.json) embedded in the desktop. It includes loopback endpoints and example model names. All services start disabled. **Load template** replaces the text in the editor and supports Undo. Save writes the per-user `settings.json` at the displayed path under `QStandardPaths::AppConfigLocation`. Restart to apply changes.
+An inline document suits a single installation. For a reusable configuration, set the desktop's `agent` field to a relative path.
 
-Set `enabled` to `true` in the desired sections under `agents.local.chat`, `speech.stt` and `speech.tts`. Change the endpoint, model and synthesis voice to match your provider. The parser skips disabled services and their credential lookups. An omitted service is inactive. A supplied chat or speech section without an `enabled` field is active.
+```json
+{
+  "agent": "agents/assistant/agent.json"
+}
+```
 
-- **Agent selection.** Omit `active_agent` to use the avatar or speech services alone. The desktop supports `backend: "builtin"`. It reads the active profile and preserves inactive profiles in the editor. Other hosts provide their own backends in code.
-- **Chat.** Set `chat.images` to `true` to accept image attachments. The `stream` flag defaults to `true`. Optional `system_prompt` supplies initial instructions. Use the complete endpoint including the request path. Leave `credential_env` empty for services without authentication.
-- **Provider options.** Add optional fields to `chat.extra_body`, for example `{"reasoning_effort": "low"}` if supported by your endpoint. These fields go directly into the request body. Leave it as `{}` for provider defaults. The client reserves `model`, `messages`, `stream`, `tools` and `api_key`.
-- **Tools.** With chat enabled, setting `mcp.enabled` to `true` starts a listener on `127.0.0.1:8889` by default. Each entry in `mcp.servers` has a `command` and optional `args`, `env`, `enabled` and `exclude_tools`. Only configure trusted commands. Keep secrets out of arguments and settings.
-- **Transcription.** Use `recording` for multipart WAV and JSON, `sse` for a streamed transcript of the same recording, or `realtime` with a WebSocket endpoint and Qt 5 WebSockets. Optional `language` specifies the language. Set `server_vad` to `true` only in live mode for automatic utterance boundaries.
-- **Synthesis.** Choose `wav` for a WAV response, `stream_wav` for a service that sends WAV incrementally or `pcm` for raw 24 kHz mono signed 16-bit samples. The decoder accepts incremental bytes in both WAV modes. See [speech](speech.md#optional-capabilities).
-- **Routing.** Omit either speech service to disable that direction. The built-in agent uses text and optional images. Hosts with native audio backends can exchange audio frames directly. Keep typed input available after voice failures.
-- **Event logging.** Set `logging.event_level` to `off`, `error`, `warn`, `info` (desktop default) or `debug`. The desktop writes [interaction events](interaction.md#event-logging) to standard output. This setting applies only to session events.
+The referenced file holds the [agent object itself](libagent.md#example-agentjson). A standalone application can open that same file directly. Resolve its path from the directory containing `settings.json`. Resolve prompt and skill paths from the directory containing the agent object. For example, `prompts/system.md` in the referenced file resolves to `agents/assistant/prompts/system.md` relative to the desktop settings directory.
+
+### Model and memory
+
+| Field in the agent document | Meaning |
+|---|---|
+| `model.enabled` | Enable generation. Manual speech and transcription can operate independently. |
+| `model.endpoint`, `model.name` | Complete request URL including the path, and the service's model identifier |
+| `model.stream`, `model.images` | Request streaming output and allow supported image inputs independently |
+| `model.extra_body` | Additional provider parameters such as `{"reasoning_effort": "low"}` where supported. The provider merges these fields into the request, reserving `model`, `messages`, `stream`, `tools` and `api_key`. |
+| `prompt.files`, `prompt.text` | Read the files in order and append inline instructions. |
+| `context.max_tokens`, `context.reserved_output_tokens` | Total model budget and the portion reserved for a response |
+| `context.compact` | Set `threshold` and `target` as fractions of the remaining input budget. Keep `preserve_recent_turns` complete turns where space permits. |
+| `history.enabled` | Persist original messages, media references and checkpoints. Keep model context separate from display history. |
+| `logging.event_level` | Filter [diagnostic events](interaction.md#event-logging) with `off`, `error`, `warn`, `info` or `debug`. |
+
+Reserve less than the total token budget and require a positive compaction target below the threshold. For example, a 32,768-token model budget with 4,096 reserved leaves 28,672 input tokens. With a threshold of 0.8 and a target of 0.4, compaction starts around 22,938 input tokens and aims for roughly 11,469.
+
+### Skills and tools
+
+- `skills.directories` lists roots containing skill directories. Read the metadata in each `SKILL.md` at discovery. Load instructions and referenced resources during [skill activation](libagent.md#skill-lifecycle).
+- `tools.history_search.enabled` controls retrieval of original records in the current conversation. History retrieval is the only built-in tool enabled by default.
+- `tools.screenshot.enabled` and `tools.shell.enabled` require both explicit opt-in and an available platform implementation. A skill cannot override these choices.
+- `mcp.enabled` enables the configured MCP clients. Each entry in `mcp.servers` specifies a trusted `command` and optional `args`, `env`, `enabled` and `exclude_tools`. Apply exclusions before discovery and invocation.
+
+### Speech and listening
+
+The two directions are independent. Each service supplies its own `endpoint`, `model`, optional `credential_env` and timeout.
+
+| Field | Behavior |
+|---|---|
+| `physical.speech.enabled` | Allow manual playback and enable the speech service. |
+| `physical.speech.auto_speak` | When speech is enabled, speak committed answer text automatically. Set to `false` for manual speech only. |
+| `physical.speech.tts` | Set `voice` and choose `wav`, `stream_wav` or `pcm` according to the service response. |
+| `physical.hearing.enabled` | Allow the record button, hotkey or host command to start listening. |
+| `physical.hearing.stt` | Choose `recording`, `sse` or `realtime`. Set an optional `language`. Use `server_vad` only for live capture. |
+
+See [speech routing](speech.md) for user-triggered recording, native audio, device ownership and interruption.
 
 ## Load, edit and apply
 
-```mermaid
-flowchart TB
-    User["User settings"] --> Parse["Read version and validate candidate"]
-    Defaults["Defaults when settings.json is absent"] --> Parse
-    Editor["Desktop editor"] --> Parse
-    Parse -->|Invalid| Error["Report field path and retain last valid settings"]
-    Parse -->|Explicit save| Save["Atomically replace user document"]
-    Parse -->|Valid load| Values["Typed settings"]
-    Save -->|Next startup| Parse
-    Values --> Select["Resolve selected options and credentials"]
-    Select --> Session["New session"]
-```
+1. Start with an editable offline template when settings are absent. Resolve the inline object or file before validating agent options. Opening the editor starts no service, listener or process.
+2. Validate using the same path at startup and on save. Report the document and field path on error. Preserve the last valid file and active session.
+3. Use the complete service URL and positive timeouts. Allow local loopback HTTP for development. Use protected transport for remote endpoints and a WebSocket endpoint for live transcription.
+4. Resolve only enabled services' credentials. Each `credential_env` names an environment variable. Leave it empty for an unauthenticated local service. A missing credential disables the affected route and leaves other routes available. Keep resolved secrets out of configuration, snapshots and logs.
+5. Save changes atomically in the document being edited. Keep an external file reference intact. Use one settings snapshot per running session. Apply saved service changes on restart.
 
-1. Read only `settings.json`. If it is absent, start with services disabled. Reject malformed documents and unsupported schema versions without rewriting them. Keep any active session running and let the user correct the document in the editor.
-2. Check selected references, required fields, URL schemes, positive timeouts, port ranges and mutually exclusive speech modes. Allow loopback HTTP for local services. Require explicit secure endpoints for remote traffic. Report the field path and reason without echoing secrets. Check live capabilities separately when connecting.
-3. Have the editor use the same validation path as startup. Commit validated edits atomically with `QSaveFile`. Closing unchanged writes nothing. A failed save leaves the previous file and active settings intact.
-4. Bind one immutable settings snapshot per session. Apply edits at the next application start. Changing an avatar or moving a window never reconnects a backend.
+## Current desktop build
 
-## Credentials and packaging
+Open **Service settings** in the tray. The editor displays the per-user path under `QStandardPaths::AppConfigLocation`. **Load template** inserts the [shipped settings](../../config/settings.json) into the editor and supports Undo. Save and restart to apply changes.
 
-Each service can name an environment variable in `credential_env`. Resolve it when opening a session. If the variable is missing, report the affected service and leave it disabled. Keep resolved values out of files, logs and session snapshots.
-
-Package the default settings from source. Builds and upgrades leave the per-user document untouched.
+In this build, enable the sections you need under `agents.local.chat`, `speech.stt` and `speech.tts`. Enter each endpoint, model and voice as appropriate. Use `chat.extra_body` for provider parameters. Configure the system prompt in `chat.system_prompt` and event verbosity in `logging.event_level`. Keep the structure of the shipped template when editing this build.
 
 ## Appearance
 
 The desktop stores theme choices, imported themes and chat geometry in `appearance.ini` beside the user settings file. They apply independently of agent and speech settings. The initial theme is Dark. Open **Appearance** from the tray or the chat menu to switch themes, import JSON or export the current theme.
 
 An exported file contains a `name` of up to 48 characters, `radius` from 0 to 24, `fontSize` from 12 to 22 and a `colors` object. Specify every color in `#RRGGBB` form. The color keys are `background`, `surface`, `text`, `secondaryText`, `accent`, `userBubble`, `assistantBubble`, `border` and `error`. Choose a distinct name when editing a built-in theme. Light and Dark are reserved. Importing an existing custom name updates that theme. A malformed file leaves the current theme in place.
-
-## Delivery checks
-
-- Start with no settings file and verify that the avatar and editor work without starting any service.
-- Exercise text-only, speech-only, native audio and mixed sessions. Verify exactly one route per direction.
-- Check invalid profile names, unsupported versions, missing credentials and failed writes. Save an edit during playback and verify that only the next session uses it.
-- Verify that rebuilding preserves user edits and that packages contain only the default settings.
