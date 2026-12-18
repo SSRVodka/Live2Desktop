@@ -37,18 +37,16 @@ QString read() {
 }
 ModuleConfig load(QString& warning) {
     warning.clear();
+    ModuleConfig settings;
     try {
-        auto settings =
-            ModuleConfig::parse(read().toStdString(), QFileInfo(path()).absolutePath().toStdString());
-        settings.dataDirectory =
-            QStandardPaths::writableLocation(QStandardPaths::AppDataLocation).toStdString();
+        settings = ModuleConfig::parse(read().toStdString(), QFileInfo(path()).absolutePath().toStdString());
         for (auto& error : settings.resolveCredentials())
             warning += QString::fromStdString(error) + "\n";
-        return settings;
     } catch (const std::exception& e) {
         warning = QString::fromUtf8(e.what());
-        return {};
     }
+    settings.dataDirectory = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation).toStdString();
+    return settings;
 }
 void save(const QString& text) {
     const auto bytes = text.toUtf8();

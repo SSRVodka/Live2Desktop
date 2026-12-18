@@ -339,7 +339,7 @@ void actions() {
 }
 void images(const fs::path& root) {
     ModuleConfig opts;
-    opts.persist = true;
+    opts.search = false;
     opts.dataDirectory = root;
     Host host;
     Agent owner(opts);
@@ -363,9 +363,17 @@ void images(const fs::path& root) {
     s->reply(host.current, "done");
     s.reset();
     s = owner.openSession("media", &host, &host);
+    CHECK(invoke(*s, "history_search").status == Status::Denied);
     CHECK(s->state().history[3].attachments.front().bytes == R"({"x":2})");
     const auto& frame = s->state().history[3].attachments.front();
     CHECK(frame.sequence == 7 && frame.timestampUs == 5100);
+    Agent temporary;
+    auto memory = temporary.openSession("media", &host, &host);
+    CHECK(memory->state().history.empty() && memory->submit("temporary"));
+    memory->reply(host.current, "ok");
+    CHECK(invoke(*memory, "history_search").result.find("temporary") != std::string::npos);
+    memory.reset();
+    CHECK(temporary.openSession("media")->state().history.empty());
     const auto encoded = openai::chatRequest(s->page(0, 5), "model", "", true, "");
     CHECK(encoded.find("Images from tool call first") < encoded.find("Images from tool call second"));
     CHECK(encoded.find("Images from tool call second") < encoded.find("done"));
@@ -374,7 +382,6 @@ void images(const fs::path& root) {
 }
 void unavailable() {
     auto cfg = ModuleConfig::parse(R"({"tools":{"screenshot":{"enabled":true},"shell":{"enabled":true}}})");
-    cfg.persist = false;
     CHECK(cfg.shell == shellAvailable());
 #ifdef AGENT_HEADLESS
     CHECK(!cfg.screenshot);

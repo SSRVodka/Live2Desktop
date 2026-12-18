@@ -34,7 +34,6 @@ The referenced file holds the [agent object itself](libagent.md#example-agentjso
 | `prompt.files`, `prompt.text` | Read the files in order and append inline instructions. |
 | `context.max_tokens`, `context.reserved_output_tokens` | Total model budget and the portion reserved for a response |
 | `context.compact` | Set `threshold` and `target` as fractions of the remaining input budget. Keep `preserve_recent_turns` complete turns where space permits. |
-| `history.enabled` | Persist original messages, media references and checkpoints. Keep model context separate from display history. |
 | `logging.event_level` | Filter [diagnostic events](interaction.md#event-logging) with `off`, `error`, `warn`, `info` or `debug`. |
 
 Reserve less than the total token budget and require a positive compaction target below the threshold. For example, a 32,768-token model budget with 4,096 reserved leaves 28,672 input tokens. With a threshold of 0.8 and a target of 0.4, compaction starts around 22,938 input tokens and aims for roughly 11,469.
@@ -42,7 +41,7 @@ Reserve less than the total token budget and require a positive compaction targe
 ### Skills and tools
 
 - `skills.directories` lists roots containing skill directories. Read the metadata in each `SKILL.md` at discovery. Load instructions and referenced resources during [skill activation](libagent.md#skill-lifecycle).
-- `tools.history_search.enabled` controls retrieval of original records in the current conversation. History retrieval is the only built-in tool enabled by default.
+- `tools.history_search.enabled` controls retrieval of original records in the current conversation. Disabling retrieval leaves stored history and compaction intact.
 - `tools.screenshot.enabled` and `tools.shell.enabled` require both explicit opt-in and an available platform implementation. Commands run with the host account’s privileges. A skill cannot override these choices.
 - `mcp.enabled` enables the configured MCP clients. Each entry in `mcp.servers` specifies a trusted `command` and optional `args`, `env`, `enabled` and `exclude_tools`. Apply exclusions before discovery and invocation.
 

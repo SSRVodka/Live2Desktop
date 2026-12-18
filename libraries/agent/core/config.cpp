@@ -72,9 +72,9 @@ ModuleConfig ModuleConfig::parse(const std::string& text, std::filesystem::path 
             root = std::move(document);
         }
         for (auto& [key, value] : root.items()) {
-            static const std::set<std::string> fields{"model",  "logging", "prompt", "context", "history",
-                                                      "skills", "tools",   "mcp",    "physical"};
-            check(fields.count(key) && value.is_object(), "agent section");
+            static const std::set<std::string> fields{"model", "logging", "prompt", "context",
+                                                      "skills", "tools", "mcp", "physical"};
+            check(fields.count(key) && value.is_object(), "agent section " + key);
         }
         path = "prompt";
         auto prompt = root.value("prompt", Json::object());
@@ -98,7 +98,6 @@ ModuleConfig ModuleConfig::parse(const std::string& text, std::filesystem::path 
               "token budget");
         path = "tools";
         auto tools = root.value("tools", Json::object());
-        out.persist = root.value("history", Json::object()).value("enabled", true);
         out.search = tools.value("history_search", Json::object()).value("enabled", true);
         out.shell = tools.value("shell", Json::object()).value("enabled", false) && agent::shellAvailable();
         auto capture = tools.value("screenshot", Json::object());

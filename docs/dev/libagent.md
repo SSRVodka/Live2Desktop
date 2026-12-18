@@ -165,6 +165,8 @@ On interruption, invalidate the relevant run and playback IDs, discard queued sp
 
 ## History and context compaction
 
+Live2Desktop saves conversations in its application data directory. `Agent::open(file)` defaults to a `data` directory beside the configuration file. When constructing an agent from `ModuleConfig`, set `dataDirectory` for persistent storage or leave it empty for an in-memory session.
+
 Keep three representations of a conversation. SQLite stores the original messages, timestamps, tool calls, results and checkpoints. Attachments retain their message ID, position, format, sequence number and timestamp. Tool images sent to a vision model follow their batch of results and identify the originating call. The session restores records in memory. Hosts can read up to 200 messages per page, using the first ID in a page as the exclusive upper bound for the next read. The context manager builds a smaller input for the model.
 
 ```mermaid
@@ -275,7 +277,6 @@ This example assumes a local chat service, an existing prompt file and a skills 
     "reserved_output_tokens": 4096,
     "compact": { "threshold": 0.8, "target": 0.4, "preserve_recent_turns": 4 }
   },
-  "history": { "enabled": true },
   "skills": { "directories": ["skills"] },
   "tools": {
     "history_search": { "enabled": true },

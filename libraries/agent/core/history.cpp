@@ -37,7 +37,7 @@ std::string filename(uint64_t id, size_t i) {
 } // namespace
 History::History(const ModuleConfig& cfg, const std::string& id, std::vector<Message>& records)
     : conversation(id) {
-    if (!cfg.persist || cfg.dataDirectory.empty())
+    if (cfg.dataDirectory.empty())
         return;
     assets = cfg.dataDirectory / "attachments" / id;
     std::filesystem::create_directories(assets);

@@ -29,11 +29,11 @@ struct ModuleConfig {
     LLMConfig llm;
     SpeechConfig stt, tts;
     bool enableMcp = false;
-    bool autoSpeak = true, persist = false, search = true, screenshot = false, shell = false;
+    bool autoSpeak = true, search = true, screenshot = false, shell = false;
     std::string waylandCapture = "portal";
     int maxTokens = 32768, reserve = 4096, keepTurns = 4;
     double threshold = 0.8, target = 0.4;
-    std::filesystem::path dataDirectory;
+    std::filesystem::path dataDirectory; // Empty keeps conversation history in memory only.
     std::vector<std::filesystem::path> skillRoots;
     std::map<std::string, ServerConfig> servers;
     // Parse an immutable candidate. Only the host resolves credentials at session creation.

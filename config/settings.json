@@ -27,9 +27,6 @@
         "preserve_recent_turns": 4
       }
     },
-    "history": {
-      "enabled": true
-    },
     "skills": {
       "directories": [
         "skills"

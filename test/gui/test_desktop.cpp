@@ -101,6 +101,7 @@ int main(int argc, char** argv) {
     const auto starter = settings::read();
     auto defaults = nlohmann::json::parse(starter.toStdString());
     auto& local = defaults.at("agent");
+    CHECK(!initial.dataDirectory.empty() && !local.contains("history") && initial.search);
     auto& speech = local.at("physical");
     CHECK(!local.at("model").at("enabled") && !local.at("mcp").at("enabled"));
     CHECK(!speech.at("hearing").at("enabled") && !speech.at("speech").at("enabled"));
