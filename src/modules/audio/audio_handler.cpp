@@ -1,4 +1,4 @@
-#include "interaction/openai.h"
+#include "agent/openai.h"
 #include "audio_handler.h"
 #include <QHttpMultiPart>
 #include <QJsonDocument>
@@ -10,7 +10,7 @@
 #ifdef HAVE_REALTIME
 #include <QWebSocket>
 #endif
-using namespace interaction::audio;
+using namespace agent::audio;
 std::unique_ptr<AudioDevices> systemAudio();
 namespace {
 QNetworkRequest request(const Endpoint& config) {
@@ -232,7 +232,7 @@ void AudioHandler::live() {
     auto* ws = s->socket = new QWebSocket(QString(), QWebSocketProtocol::VersionLatest, this);
     s->deadline->start(s->stt.timeoutMs);
     connect(ws, &QWebSocket::connected, this, [this, ws] {
-        auto message = interaction::openai::realtime(s->stt.model, s->stt.language, s->stt.automatic);
+        auto message = agent::openai::realtime(s->stt.model, s->stt.language, s->stt.automatic);
         ws->sendTextMessage(QString::fromStdString(message));
     });
     connect(ws, &QWebSocket::textMessageReceived, this,
@@ -332,7 +332,7 @@ void AudioHandler::next() {
     r.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     const bool raw = s->tts.mode == "pcm";
     auto body =
-        interaction::openai::synthesize(s->segments.dequeue().toStdString(), s->tts.model, s->tts.voice, raw);
+        agent::openai::synthesize(s->segments.dequeue().toStdString(), s->tts.model, s->tts.voice, raw);
     s->decoder.emplace(s->output, raw ? std::optional<Format>(Format{24000}) : std::nullopt);
     s->hasSamples = false;
     s->download = s->net->post(r, QByteArray::fromStdString(body));

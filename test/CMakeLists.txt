@@ -1,7 +1,7 @@
 find_package(Qt5 COMPONENTS Test REQUIRED)
 
 add_executable(test_chatclient modules/test_chatclient.cpp)
-target_link_libraries(test_chatclient PRIVATE modulechat Qt5::Test)
+target_link_libraries(test_chatclient PRIVATE agent Qt5::Network Qt5::Test)
 add_test(NAME chat_transport COMMAND test_chatclient)
 set_tests_properties(chat_transport PROPERTIES TIMEOUT 15)
 

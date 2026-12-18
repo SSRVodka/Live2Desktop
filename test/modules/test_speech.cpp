@@ -12,7 +12,7 @@
 #include <QWebSocketServer>
 #include <QWebSocket>
 #endif
-using namespace interaction::audio;
+using namespace agent::audio;
 #define CHECK(x)                                                                                             \
     do {                                                                                                     \
         if (!(x)) {                                                                                          \

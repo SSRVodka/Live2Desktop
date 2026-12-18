@@ -1,6 +1,6 @@
 #pragma once
 #include <QListView>
-#include "interaction/session.h"
+#include "agent/session.h"
 
 class ChatModel;
 class BubbleDelegate;
@@ -8,7 +8,7 @@ class BubbleDelegate;
 class Transcript final : public QListView {
   public:
     explicit Transcript(QWidget* parent);
-    void sync(const interaction::SessionState&);
+    void sync(const agent::SessionState&);
     void restyle();
 
   protected:

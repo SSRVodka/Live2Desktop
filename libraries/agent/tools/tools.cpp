@@ -1,0 +1,354 @@
+#include "core/runtime.h"
+#include <nlohmann/json.hpp>
+#include <algorithm>
+#include <fstream>
+#include <set>
+namespace agent {
+namespace {
+using Json = nlohmann::json;
+using namespace std::chrono_literals;
+const std::string emptyObject = R"({"type":"object","properties":{},"additionalProperties":false})";
+const std::string named = R"({"type":"object","properties":{"name":{"type":"string"}},"required":["name"]})";
+bool validate(const std::string& schema, const std::string& input) {
+    auto j = Json::parse(input), spec = Json::parse(schema);
+    if (!j.is_object() || !spec.is_object())
+        return false;
+    for (auto& key : spec["required"])
+        if (!j.contains(key.get<std::string>()))
+            return false;
+    for (auto& [key, v] : j.items()) {
+        if (!spec["properties"].contains(key)) {
+            if (spec.contains("additionalProperties") && spec["additionalProperties"] == false)
+                return false;
+            continue;
+        }
+        auto type = spec["properties"][key].value("type", "");
+        if ((type == "string" && !v.is_string()) || (type == "integer" && !v.is_number_integer()) ||
+            (type == "boolean" && !v.is_boolean()) || (type == "number" && !v.is_number()) ||
+            (type == "array" && !v.is_array()) || (type == "object" && !v.is_object()))
+            return false;
+    }
+    return true;
+}
+ToolResult mcpResult(const std::string& raw) {
+    ToolResult out;
+    auto parts = Json::parse(raw);
+    for (auto& part : parts)
+        if (part.value("type", "") == "image") {
+            auto src = part.at("data").get<std::string>();
+            if (src.size() > 24 * 1024 * 1024)
+                throw std::length_error("Image too large");
+            std::string bytes;
+            unsigned bits = 0, n = 0;
+            constexpr std::string_view table =
+                "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+            for (char c : src) {
+                if (c == '=')
+                    break;
+                auto v = table.find(c);
+                if (v == table.npos)
+                    throw std::invalid_argument("Invalid image");
+                bits = (bits << 6) | unsigned(v);
+                n += 6;
+                if (n >= 8) {
+                    n -= 8;
+                    bytes += char(bits >> n);
+                }
+            }
+            if (bytes.size() > 16 * 1024 * 1024)
+                throw std::length_error("Image too large");
+            out.images.push_back(
+                {Modality::Image, std::move(bytes), 0, 0, part.value("mimeType", "image/png")});
+            part = {{"type", "text"}, {"text", "Image returned"}};
+        }
+    out.text = parts.dump();
+    return out;
+}
+} // namespace
+void Runtime::builtins() {
+    auto add = [&](Tool tool) {
+        auto key = tool.name;
+        registry.emplace(key, std::move(tool));
+    };
+    if (config.search)
+        add({"history_search",
+             "Retrieve previous messages in this conversation",
+             R"({"type":"object","properties":{"query":{"type":"string"},"limit":{"type":"integer"},"id":{"type":"integer"}}})",
+             {}});
+    if (!skills.empty()) {
+        add({"activate_skill", "Load instructions from the skill catalog", named, {}});
+        add({"skill_resource",
+             "Read a file referenced by an active skill",
+             R"({"type":"object","required":["name","path"],"properties":{"name":{"type":"string"},"path":{"type":"string"}}})",
+             {}});
+    }
+    add({"discover_tools",
+         "Find available tools by keyword, then use their schemas",
+         R"({"type":"object","properties":{"query":{"type":"string"}}})",
+         {}});
+    for (std::string name : {"shell", "screenshot"}) {
+        if (!(name == "shell" ? config.shell : config.screenshot) || !platformAvailable(name))
+            continue;
+        std::string schema =
+            name == "shell"
+                ? R"({"type":"object","required":["command"],"properties":{"command":{"type":"string"},"timeout_ms":{"type":"integer"}},"additionalProperties":false})"
+                : emptyObject;
+        add({name, name == "shell" ? "Execute a command" : "Capture the display", schema,
+             [name](auto& args, auto& stop) { return platformTool(name, args, stop); }});
+    }
+    for (auto& [name, spec] : mcp.definitions) {
+        if (name == "shell" || name == "screenshot" || name == "history_search" || registry.count(name)) {
+            ready = false;
+            continue;
+        }
+        add({name, spec.first, spec.second,
+             [this, name](auto& args, auto&) { return mcpResult(mcp.call(name, args)); }});
+    }
+}
+bool Session::addTool(Tool t) {
+    if (!t.execute || t.name.empty() || t.name.rfind("action:", 0) == 0 || t.name == "shell" ||
+        t.name == "screenshot" || t.name == "history_search")
+        return false;
+    if (!Json::parse(t.schema, nullptr, false).is_object())
+        return false;
+    auto name = t.name;
+    return runtime->registry.emplace(name, std::move(t)).second;
+}
+std::string Runtime::definitions() const {
+    Json result = Json::array();
+    size_t deferred = 0;
+    for (auto& [_, t] : registry)
+        if (t.execute)
+            ++deferred;
+    for (auto& [name, t] : registry) {
+        if (name == "discover_tools" && deferred <= 1)
+            continue;
+        if (t.execute && deferred > 1 && !exposed.count(name))
+            continue;
+        Json spec = {{"name", name}, {"description", t.description}, {"parameters", Json::parse(t.schema)}};
+        result.push_back({{"type", "function"}, {"function", spec}});
+    }
+    return result.empty() ? "" : result.dump();
+}
+ToolResult Runtime::local(const Request& r) {
+    auto j = Json::parse(r.arguments);
+    if (r.name == "activate_skill")
+        return {activate(j.at("name"))};
+    if (r.name == "skill_resource") {
+        auto name = j.at("name").get<std::string>();
+        if (!activeSkills.count(name))
+            throw std::invalid_argument("inactive");
+        auto root = canonical(skills.at(name).path);
+        auto path = canonical(root / j.at("path").get<std::string>());
+        auto rel = path.lexically_relative(root);
+        if (rel.empty() || *rel.begin() == ".." || !is_regular_file(path) || file_size(path) > 65536)
+            throw std::invalid_argument("Unavailable resource");
+        std::ifstream input(path);
+        return {std::string(std::istreambuf_iterator<char>(input), {})};
+    }
+    auto query = j.value("query", "");
+    Json result = Json::array();
+    if (r.name == "discover_tools") {
+        for (auto& [name, t] : registry)
+            if (t.execute && (name + " " + t.description).find(query) != std::string::npos) {
+                exposed.insert(name);
+                result.push_back(name);
+                if (result.size() >= 8)
+                    break;
+            }
+    } else if (r.name == "history_search") {
+        auto limit = std::clamp(j.value("limit", 5), 1, 20);
+        auto id = j.value("id", uint64_t(0));
+        for (size_t i = session.data.generation == Generation::Idle ? session.history.size()
+                                                                    : session.turnStart;
+             i > 0;) {
+            auto& m = session.history[--i];
+            if (id && (m.id > id ? m.id - id : id - m.id) > uint64_t(limit / 2))
+                continue;
+            if (m.text.find(query) == std::string::npos)
+                continue;
+            result.push_back({{"id", m.id},
+                              {"role", m.role},
+                              {"text", m.text.substr(0, 2048)},
+                              {"attachments", m.attachments.size()}});
+            if (result.size() == size_t(limit))
+                break;
+        }
+    }
+    return {result.dump(-1, ' ', false, Json::error_handler_t::replace)};
+}
+Operation Session::invoke(std::string name, std::string args) {
+    return runtime->schedule(std::move(name), std::move(args), 0, 0, false);
+}
+bool Session::approve(Operation id, bool allow) {
+    auto i = runtime->jobs.find(id);
+    if (i == runtime->jobs.end() || !i->second->waiting || i->second->terminal)
+        return false;
+    auto& j = *i->second;
+    j.waiting = false;
+    if (allow && Clock::now() < j.deadline) {
+        try {
+            runtime->execute(j);
+        } catch (...) {
+            runtime->complete(j, Status::Failed, {});
+        }
+    } else
+        runtime->complete(j, Status::Denied, {});
+    return true;
+}
+void Session::cancelOperation(Operation id) {
+    auto i = runtime->jobs.find(id);
+    if (i != runtime->jobs.end() && !i->second->terminal)
+        runtime->complete(*i->second, Status::Cancelled, {});
+}
+void Runtime::run(std::vector<ToolCall> calls) {
+    resultStart = session.history.size();
+    remaining = calls.size();
+    for (auto& call : calls) {
+        Message m{"tool", {}, {}, call.id};
+        m.toolName = call.name;
+        m.toolStatus = "pending";
+        session.store(std::move(m));
+    }
+    session.services.changed();
+    for (size_t i = 0; i < calls.size(); ++i)
+        schedule(calls[i].name, calls[i].arguments, session.generation, i, false);
+}
+Operation Runtime::schedule(std::string name, std::string args, Operation batch, size_t index, bool action) {
+    auto id = ++session.next;
+    auto it = registry.find(name);
+    Tool tool = it == registry.end() ? Tool{} : it->second;
+    if (action)
+        name = "action:" + name;
+    auto p = std::unique_ptr<Job>(new Job{{id, session.id(), name, std::move(args)}, std::move(tool)});
+    auto& job = *p;
+    jobs.emplace(id, std::move(p));
+    job.batch = batch;
+    job.index = index;
+    job.revision = session.observers.revision();
+    job.deadline = Clock::now() + job.tool.decisionTimeout;
+    if (it == registry.end() || jobs.size() > 64 || job.request.arguments.size() > 1024 * 1024) {
+        complete(job, Status::Denied, {});
+        return id;
+    }
+    try {
+        job.checks =
+            std::async(std::launch::async, [this, r = job.request, schema = job.tool.schema]() mutable {
+                auto edit = session.observers.evaluate(r, Phase::Edit);
+                if (edit == Decision::Deny || !validate(schema, r.arguments))
+                    return std::make_pair(Decision::Deny, std::string{});
+                auto policy = session.observers.evaluate(r, Phase::Policy);
+                if (edit == Decision::RequireApproval && policy == Decision::Allow)
+                    policy = edit;
+                return std::make_pair(policy, std::move(r.arguments));
+            });
+    } catch (...) {
+        complete(job, Status::Failed, {});
+    }
+    return id;
+}
+void Runtime::step(Job& j) {
+    try {
+        if (!j.task.valid() && (Clock::now() >= j.deadline || j.revision != session.observers.revision())) {
+            complete(j, Status::Denied, {});
+            return;
+        }
+        if (j.checks.valid() && j.checks.wait_for(0s) == std::future_status::ready) {
+            auto [decision, args] = j.checks.get();
+            j.request.arguments = std::move(args);
+            if (decision == Decision::Deny)
+                complete(j, Status::Denied, {});
+            else if (decision == Decision::RequireApproval) {
+                j.waiting = true;
+                session.notify(Kind::ApprovalRequested, j.request.id, j.request.arguments, nullptr,
+                               j.request.name);
+            } else
+                execute(j);
+        }
+        if (j.task.valid() && j.task.wait_for(0s) == std::future_status::ready) {
+            auto result = j.task.get();
+            complete(j, result.failed ? Status::Failed : Status::Completed, std::move(result));
+        }
+    } catch (...) {
+        complete(j, Status::Failed, {});
+    }
+}
+void Runtime::execute(Job& j) {
+    if (j.revision != session.observers.revision()) {
+        complete(j, Status::Denied, {});
+        return;
+    }
+    const bool action = j.request.name != j.tool.name;
+    if (!action) {
+        std::string call;
+        if (j.batch) {
+            auto& msg = session.history[resultStart + j.index];
+            msg.toolStatus = "running";
+            call = msg.toolId;
+        }
+        session.notify(Kind::ToolStarted, j.request.id, call, nullptr, j.tool.name);
+    }
+    if (j.terminal)
+        return;
+    if (!action && !j.tool.resource.empty()) {
+        auto id = schedule(j.tool.name, j.request.arguments, 0, 0, true);
+        complete(j, Status::Completed, {Json{{"action_id", id}, {"status", "accepted"}}.dump()});
+        return;
+    }
+    if (action)
+        for (auto& [_, other] : jobs) {
+            if (other->task.valid() && other->task.wait_for(0s) != std::future_status::ready &&
+                other->tool.resource == j.tool.resource) {
+                complete(j, Status::Failed, {"Resource busy", {}, true});
+                return;
+            }
+        }
+    if (action)
+        session.notify(Kind::ActionStarted, j.request.id, {}, nullptr, j.tool.name);
+    if (j.terminal)
+        return;
+    if (!j.tool.execute) {
+        complete(j, Status::Completed, local(j.request));
+        return;
+    }
+    j.task = std::async(std::launch::async, [&j] { return j.tool.execute(j.request.arguments, j.cancel); });
+}
+void Runtime::complete(Job& j, Status status, ToolResult result) {
+    if (j.terminal)
+        return;
+    j.terminal = true;
+    j.cancel = true;
+    auto id = j.request.id;
+    auto name = j.request.name;
+    if (status != Status::Completed) {
+        result.failed = true;
+        if (result.text.empty())
+            result.text = status == Status::Denied ? "Tool denied" : "Tool failed";
+    }
+    session.observers.finish({id, session.id(), name, status, result.text});
+    if (!j.tool.name.empty() && name != j.tool.name) {
+        auto kind = status == Status::Completed   ? Kind::ActionCompleted
+                    : status == Status::Cancelled ? Kind::ActionCancelled
+                                                  : Kind::ActionFailed;
+        session.notify(kind, id, {}, nullptr, j.tool.name);
+        return;
+    }
+
+    const auto kind = result.failed ? Kind::ToolFailed : Kind::ToolCompleted;
+    if (!j.batch) {
+        session.notify(kind, id, {}, nullptr, name);
+        return;
+    }
+    if (j.batch != session.generation)
+        return;
+    auto& m = session.history[resultStart + j.index];
+    m.text = std::move(result.text);
+    m.attachments = std::move(result.images);
+    m.toolStatus = status == Status::Cancelled ? (m.toolStatus == "running" ? "interrupted" : "cancelled")
+                   : result.failed             ? "failed"
+                                               : "completed";
+    session.notify(kind, id, m.toolId, nullptr, name);
+    if (remaining && --remaining == 0)
+        session.ask();
+}
+} // namespace agent

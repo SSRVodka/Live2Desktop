@@ -1,6 +1,6 @@
 #pragma once
-#include "config/module_config.h"
-#include "interaction/audio.h"
+#include "agent/config.h"
+#include "agent/audio.h"
 #include <QObject>
 #include <memory>
 
@@ -8,10 +8,10 @@
 class AudioDevices {
   public:
     virtual ~AudioDevices() = default;
-    virtual interaction::audio::Format microphone() = 0;
+    virtual agent::audio::Format microphone() = 0;
     virtual QByteArray read() = 0;
     virtual void stopInput() = 0;
-    virtual interaction::audio::Format speaker() = 0;
+    virtual agent::audio::Format speaker() = 0;
     virtual size_t write(std::string_view) = 0;
     virtual quint64 position() = 0;
     virtual bool idle() = 0;

@@ -13,13 +13,14 @@
 #include <QTextBlock>
 #include <QTextCursor>
 #include <QTextDocument>
-using namespace interaction;
+using namespace agent;
 
 namespace {
 struct Row {
     QString text, time, tool;
     bool user = false, expanded = false;
     int height = 0;
+    std::string status;
     QVector<QImage> images;
     void appendImages(const std::vector<Frame>& parts) {
         for (const auto& frame : parts) {
@@ -42,8 +43,12 @@ Row present(const Message& message) {
         std::chrono::duration_cast<std::chrono::milliseconds>(message.timestamp.time_since_epoch()).count();
     row.time = QDateTime::fromMSecsSinceEpoch(ms).toString("HH:mm");
     row.text = QString::fromStdString(message.text);
-    if (message.role == "tool")
-        row.tool = QObject::tr("Tool result");
+    if (message.role == "tool") {
+        row.status = message.toolStatus;
+        row.tool = QObject::tr("%1 (%2) %3")
+                       .arg(QString::fromStdString(message.toolName), QString::fromStdString(message.toolId),
+                            QString::fromStdString(row.status));
+    }
     if (!message.calls.empty()) {
         QStringList names;
         for (const auto& call : message.calls) {
@@ -109,6 +114,14 @@ class ChatModel final : public QAbstractListModel {
                 endInsertRows();
             }
             completed = count;
+        }
+        for (int i = count - 1; i >= 0 && state.history[i].role == "tool"; --i) {
+            if (items[i].status == state.history[i].toolStatus)
+                continue;
+            auto updated = present(state.history[i]);
+            updated.expanded = items[i].expanded;
+            items[i] = std::move(updated);
+            emit dataChanged(index(i), index(i));
         }
         if (!streaming)
             return;
@@ -271,7 +284,9 @@ Transcript::Transcript(QWidget* parent)
     connect(bar, &QScrollBar::valueChanged, this,
             [this, bar](int value) { following = value >= bar->maximum() - 2; });
 }
-void Transcript::sync(const SessionState& state) { rows->sync(state); }
+void Transcript::sync(const SessionState& state) {
+    rows->sync(state);
+}
 void Transcript::restyle() {
     bubbles->invalidate();
     scheduleDelayedItemsLayout();

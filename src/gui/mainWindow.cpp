@@ -21,7 +21,7 @@
 #include "utils/logger.h"
 #include "utils/platformWindowManager.h"
 #include "modules/hotkey/shortcut_handler.h"
-using namespace interaction;
+using namespace agent;
 
 mainWindow::mainWindow(ModelCatalog& catalog, SessionAdapter& adapter)
     : systemTray(new QSystemTrayIcon(this)), catalog(catalog), adapter(adapter) {

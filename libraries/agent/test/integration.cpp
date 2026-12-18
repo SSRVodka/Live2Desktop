@@ -1,0 +1,349 @@
+#include "agent/runtime.h"
+#include <fstream>
+#include <future>
+#include <iostream>
+#include <thread>
+#include <stdexcept>
+using namespace agent;
+using namespace std::chrono_literals;
+namespace fs = std::filesystem;
+#define CHECK(x)                                                                                             \
+    do {                                                                                                     \
+        if (!(x))                                                                                            \
+            throw std::runtime_error(std::to_string(__LINE__) + " " #x);                                     \
+    } while (false)
+struct Host : ModelProvider, SessionServices {
+    Operation current = 0;
+    int spoken = 0;
+    std::vector<Message> input;
+    std::string prompt, tools;
+    Capabilities capabilities() const override { return {true, true}; }
+    void request(Operation id, const ModelRequest& data) override {
+        current = id;
+        input = data.messages;
+        prompt = data.prompt;
+        tools = data.tools;
+    }
+    void cancelRequest() override {}
+    bool speechEnabled() const override { return true; }
+    void speak(Operation, const std::string&) override { ++spoken; }
+};
+template <class F> void until(Session& s, F done) {
+    auto end = std::chrono::steady_clock::now() + 4s;
+    do {
+        s.poll();
+        s.hooks().drain();
+        if (done())
+            return;
+        std::this_thread::sleep_for(1ms);
+    } while (std::chrono::steady_clock::now() < end);
+    throw std::runtime_error("timeout");
+}
+Outcome invoke(Session& s, std::string name, std::string args = "{}") {
+    std::vector<Outcome> results;
+    auto sub = s.hooks().after(name, [&](auto& o) { results.push_back(o); });
+    auto id = s.invoke(name, args);
+    until(s, [&] { return !results.empty(); });
+    CHECK(results.size() == 1 && results.front().id == id);
+    return results.front();
+}
+void policies() {
+    Host host;
+    Agent owner;
+    auto s = owner.openSession("one", &host, &host);
+    auto other = owner.openSession("two", &host, &host);
+    int all = 0, local = 0, started = 0;
+    Operation pending = 0;
+    auto global = owner.hooks().on(Kind::TextDelta, [&](auto&) { ++all; });
+    Subscription once;
+    once = s->hooks().on(Kind::TextDelta, [&](auto&) {
+        ++local;
+        once.reset();
+    });
+    auto progress = s->hooks().on([&](auto& e) {
+        if (e.kind == Kind::ApprovalRequested)
+            pending = e.operation;
+        if (e.kind == Kind::ToolStarted)
+            ++started;
+    });
+    for (auto p : {s.get(), other.get()}) {
+        CHECK(p->submit("test"));
+        p->chunk(host.current, "a");
+        p->chunk(host.current, "b");
+        p->reply(host.current, "");
+        p->hooks().drain();
+    }
+    CHECK(all == 4 && local == 1);
+    std::atomic<int> executed{0};
+    CHECK(s->addTool({"test", "", R"({"required":["value"],"properties":{"value":{"type":"integer"}}})",
+                      [&](auto& args, auto&) {
+                          ++executed;
+                          return ToolResult{args};
+                      }}));
+    CHECK(s->addTool({"extra", "Extra tool", "{}", [](auto&, auto&) { return ToolResult{}; }}));
+    CHECK(s->submit("discover"));
+    CHECK(host.tools.find("discover_tools") != std::string::npos &&
+          host.tools.find("Extra tool") == std::string::npos);
+    s->reply(host.current, "", {{"discover", "discover_tools", R"({"query":"extra"})"}});
+    until(*s, [&] { return !s->usingTools(); });
+    CHECK(host.tools.find("Extra tool") != std::string::npos);
+    s->reply(host.current, "done");
+    s->hooks().drain();
+    started = 0;
+    auto policy = owner.hooks().before(
+        "test",
+        [](auto& r) { return r.arguments == R"({"value":2})" ? Decision::RequireApproval : Decision::Deny; },
+        Phase::Policy);
+    auto first = owner.hooks().before("test", [](auto& r) {
+        r.arguments = "first";
+        return Decision::Allow;
+    });
+    auto second = s->hooks().before("test", [](auto& r) {
+        if (r.arguments != "first")
+            return Decision::Deny;
+        r.arguments = R"({"value":2})";
+        return Decision::Allow;
+    });
+    std::vector<Outcome> outcomes;
+    auto audit = s->hooks().after("test", [&](auto& r) { outcomes.push_back(r); });
+    auto request = [&] {
+        auto id = s->invoke("test");
+        until(*s, [&] { return pending == id; });
+        return id;
+    };
+    auto id = request();
+    CHECK(s->approve(id, true) && !s->approve(id, true));
+    until(*s, [&] { return outcomes.size() == 1; });
+    CHECK(executed == 1 && outcomes.back().status == Status::Completed);
+    id = request();
+    s->cancelOperation(id);
+    CHECK(!s->approve(id, true));
+    id = request();
+    policy.reset();
+    CHECK(s->approve(id, true));
+    s->hooks().drain();
+    CHECK(outcomes.size() == 3 && outcomes[1].status == Status::Cancelled &&
+          outcomes[2].status == Status::Denied);
+    auto invalid = s->hooks().before("test", [](auto& r) {
+        r.arguments = "{}";
+        return Decision::Allow;
+    });
+    CHECK(invoke(*s, "test").status == Status::Denied);
+    invalid.reset();
+    auto fail = s->hooks().before("test", [](auto&) -> Decision { throw 1; });
+    CHECK(invoke(*s, "test").status == Status::Denied && executed == 1 && started == 1);
+}
+void delivery() {
+    Host host;
+    Agent owner;
+    auto s = owner.openSession("live", &host, &host);
+    std::promise<void> resume;
+    auto wait = resume.get_future();
+    std::atomic<int> gaps = 0, posted = 0;
+    auto slow = s->hooks().on(Kind::RunStarted, [&](auto& e) {
+        if (e.kind == Kind::RunStarted)
+            wait.wait();
+    });
+    auto throwing = s->hooks().on(Kind::TextDelta, [](auto&) { throw 1; });
+    auto reader = s->hooks().on([&](auto& e) {
+        if (e.kind == Kind::Overflow) {
+            ++gaps;
+            s->post([&](Session&) { ++posted; });
+        }
+    });
+    s->submit("test");
+    for (int i = 0; i < 400; ++i)
+        s->chunk(host.current, "x");
+    s->reply(host.current, "");
+    resume.set_value();
+    s->hooks().drain();
+    s->poll();
+    CHECK(gaps == 1 && posted == 1 && s->state().history.back().text.size() == 400);
+    auto timeout = s->hooks().before("late", [](auto&) { return Decision::RequireApproval; });
+    std::atomic<int> called = 0;
+    CHECK(s->addTool({"late", "", "{}",
+                      [&](auto&, auto&) {
+                          ++called;
+                          return ToolResult{};
+                      },
+                      "", 15ms}));
+    CHECK(invoke(*s, "late").status == Status::Denied && !called);
+    std::atomic<int> cancelled = 0;
+    auto audit = owner.hooks().after("late", [&](auto& o) {
+        if (o.status == Status::Cancelled)
+            ++cancelled;
+    });
+    s->invoke("late");
+    s.reset();
+    CHECK(cancelled == 1 && !called);
+}
+void actions() {
+    Host host;
+    Session s(host, host);
+    std::atomic<bool> finish = false;
+    std::vector<Outcome> outcomes;
+    Operation action = 0;
+    auto sub = s.hooks().on(Kind::ActionStarted, [&](auto& e) { action = e.operation; });
+    auto audit = s.hooks().after("", [&](auto& o) { outcomes.push_back(o); });
+    CHECK(s.addTool({"wave", "", "{}",
+                     [&](auto&, auto& stop) {
+                         while (!finish && !stop)
+                             std::this_thread::sleep_for(1ms);
+                         return ToolResult{"waved"};
+                     },
+                     "arm"}));
+    CHECK(s.submit("wave"));
+    s.chunk(host.current, "Hello.", true);
+    auto tool = s.invoke("wave");
+    until(s, [&] { return action && !outcomes.empty(); });
+    CHECK(action != tool && outcomes.front().id == tool && host.spoken == 1);
+    s.reply(host.current, "");
+    s.invoke("wave");
+    until(s, [&] { return outcomes.size() == 3; });
+    CHECK(outcomes.back().status == Status::Failed && s.state().ready());
+    finish = true;
+    until(s, [&] { return outcomes.size() == 4; });
+    CHECK(outcomes.back().id == action && outcomes.back().status == Status::Completed);
+    finish = false;
+    action = 0;
+    s.invoke("wave");
+    until(s, [&] { return action; });
+    s.cancelOperation(action);
+    s.hooks().drain();
+    CHECK(outcomes.size() == 6 && outcomes.back().status == Status::Cancelled);
+}
+void images(const fs::path& root) {
+    ModuleConfig opts;
+    opts.persist = true;
+    opts.dataDirectory = root;
+    Host host;
+    Agent owner(opts);
+    auto s = owner.openSession("media", &host, &host);
+    std::atomic<bool> release = false;
+    CHECK(s->addTool({"draw", "", "{}", [&](auto& args, auto& stop) {
+                          while (args == "{}" && !release && !stop)
+                              std::this_thread::sleep_for(1ms);
+                          return ToolResult{"image", {{Modality::Image, args, 0, 0, "image/png"}}};
+                      }}));
+    s->setAttachmentPolicy([](auto& m, auto&) { return m.toolId != "second"; });
+    CHECK(s->submit("draw"));
+    s->reply(host.current, "", {{"first", "draw", "{}"}, {"second", "draw", R"({"x":2})"}});
+    until(*s, [&] { return s->state().history.back().toolStatus == "completed"; });
+    auto page = s->page(0, 2);
+    CHECK(page.front().toolId == "first" && page.front().attachments.empty());
+    release = true;
+    until(*s, [&] { return !s->usingTools(); });
+    CHECK(host.input.back().attachments.empty() && host.input[2].attachments.front().bytes == "{}");
+    s->reply(host.current, "done");
+    s.reset();
+    s = owner.openSession("media", &host, &host);
+    CHECK(s->state().history[3].attachments.front().bytes == R"({"x":2})");
+    CHECK(s->submit("follow-up") && host.input.size() == 3);
+    s->cancel();
+}
+void history(const fs::path& root) {
+    auto dir = root / "skills" / "explain";
+    fs::create_directories(dir);
+    std::ofstream(root / "a") << "A";
+    std::ofstream(root / "b") << "B";
+    std::ofstream(dir / "SKILL.md")
+        << "---\nname: explain\ndescription: Explain objects\n---\nSecret instructions";
+    std::ofstream(dir / "ref") << "resource";
+    std::string json = R"({"skills":{"directories":["skills"]},"prompt":{"files":["a","b"],"text":"C"}})";
+    std::ofstream(root / "agent.json") << json;
+    auto opts = ModuleConfig::parse(R"({"agent":"agent.json"})", root);
+    CHECK(opts.llm.system_prompt == "A\nB\nC" &&
+          opts.skillRoots == ModuleConfig::parse(json, root).skillRoots);
+    opts.dataDirectory = root;
+    opts.autoSpeak = false;
+    opts.maxTokens = 2300;
+    opts.reserve = 400;
+    opts.keepTurns = 1;
+    Host host;
+    Agent owner(opts);
+    auto s = owner.openSession("notes", &host, &host);
+    int activated = 0, released = 0, compacted = 0;
+    s->subscribe([&](auto& e) {
+        if (e.kind == Kind::SkillActivated)
+            ++activated;
+        if (e.kind == Kind::SkillDeactivated)
+            ++released;
+        if (e.kind == Kind::Compacted)
+            ++compacted;
+    });
+    CHECK(s->submit("/explain original", {{Modality::Image, "image", 0, 0, "image/png"}}));
+    CHECK(invoke(*s, "skill_resource", R"({"name":"explain","path":"ref"})").result == "resource");
+    CHECK(invoke(*s, "skill_resource", R"({"name":"explain","path":"../../a"})").status == Status::Failed);
+    CHECK(host.prompt.find("Secret instructions") != std::string::npos);
+    CHECK(host.tools.find("shell") == std::string::npos);
+    s->setReasoning(host.current, "private");
+    s->reply(host.current, "Answer");
+    CHECK(host.spoken == 0 && activated == 1 && released == 1);
+    CHECK(s->submit("/say manual") && host.spoken == 1);
+    CHECK(s->submit("again"));
+    CHECK(host.prompt.find("Explain objects") != std::string::npos);
+    CHECK(host.prompt.find("Secret instructions") == std::string::npos);
+    s->reply(host.current, "", {{"A", "activate_skill", R"({"name":"explain"})"}, {"B", "shell", "{}"}});
+    until(*s, [&] { return !s->usingTools(); });
+    CHECK(activated == 2 && s->state().history.back().toolStatus == "failed");
+    s->reply(host.current, "ok");
+    for (int i = 0; i < 12; ++i) {
+        CHECK(s->submit(std::string(300, 'a')));
+        s->reply(host.current, "ok");
+    }
+    CHECK(compacted > 0 && s->submit("/compact"));
+    auto count = s->state().history.size();
+    s.reset();
+    s = owner.openSession("notes", &host, &host);
+    CHECK(s->state().history.size() == count && s->page(2, 1).front().attachments.front().bytes == "image");
+    CHECK(s->submit("continued") && host.input.front().role == "system" && host.input.size() < count);
+    s->cancel();
+    CHECK(invoke(*s, "history_search", R"({"query":"original"})").result.find("original") !=
+          std::string::npos);
+    CHECK(invoke(*s, "history_search", R"({"query":"private"})").result == "[]");
+    auto other = owner.openSession("other");
+    CHECK(other->page(0, 10).empty() && invoke(*other, "history_search", R"({"id":1})").result == "[]");
+    auto previous = host.input.front().text;
+    CHECK(s->submit(std::string(10000, 'a')) && s->state().ready() && !s->state().error.empty());
+    CHECK(s->submit("next") && host.input.front().text == previous);
+    s->cancel();
+    auto duplicate = opts;
+    duplicate.skillRoots.push_back(opts.skillRoots.front());
+    bool rejected = false;
+    try {
+        Agent(duplicate).openSession("duplicate");
+    } catch (const std::invalid_argument&) {
+        rejected = true;
+    }
+    CHECK(rejected);
+    CHECK(invoke(*s, "screenshot").status == Status::Denied);
+    CHECK(invoke(*s, "shell").status == Status::Denied);
+#ifdef __linux__
+    unsetenv("WAYLAND_DISPLAY");
+    unsetenv("DISPLAY");
+    opts.screenshot = true;
+    opts.shell = true;
+    auto enabled = Agent(opts).openSession("enabled");
+    CHECK(invoke(*enabled, "screenshot").status == Status::Denied);
+    CHECK(invoke(*enabled, "shell", R"({"command":"printf hello"})").result.find("hello") !=
+          std::string::npos);
+    CHECK(invoke(*enabled, "shell", R"({"command":"sleep 1","timeout_ms":20})").status == Status::Failed);
+    CHECK(invoke(*enabled, "shell", R"({"command":"head -c 70000 /dev/zero"})").status == Status::Failed);
+#endif
+}
+int main() {
+    auto root = fs::temp_directory_path() /
+                ("agent-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    try {
+        policies();
+        delivery();
+        actions();
+        images(root);
+        history(root);
+    } catch (const std::exception& e) {
+        std::cerr << e.what() << '\n';
+        fs::remove_all(root);
+        return 1;
+    }
+    fs::remove_all(root);
+}

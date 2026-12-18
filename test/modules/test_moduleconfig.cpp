@@ -1,4 +1,4 @@
-#include "config/module_config.h"
+#include "agent/config.h"
 #include "config/jsonFile.h"
 #include "drivers/resourceLoader.h"
 #include <QTemporaryDir>
@@ -21,7 +21,7 @@ int main() {
     catalogData["userdata"]["current"] = "猫";
     CHECK(readJson(file) == catalogData);
     CHECK(writeJson(file, nullptr) && !catalog.select("a") && catalog.current == "猫");
-    Json j = {{"schema_version", 1}};
+    Json j = {{"schema_version", 1}, {"agent", Json::object()}};
     CHECK(!ModuleConfig::parse(j.dump()).llm);
     auto rejected = [&] {
         try {
@@ -34,19 +34,18 @@ int main() {
     j["schema_version"] = 2;
     CHECK(rejected());
     j["schema_version"] = 1;
-    j["logging"]["event_level"] = "everything";
+    j["agent"]["logging"]["event_level"] = "everything";
     CHECK(rejected());
-    j["logging"]["event_level"] = "debug";
-    CHECK(ModuleConfig::parse(j.dump()).eventLevel == interaction::EventLevel::Debug);
-    j["active_agent"] = "a";
+    j["agent"]["logging"]["event_level"] = "debug";
+    CHECK(ModuleConfig::parse(j.dump()).eventLevel == agent::EventLevel::Debug);
+    j["agent"]["model"] = Json::object();
     CHECK(rejected());
-    auto& a = j["agents"]["a"];
-    a["backend"] = "builtin";
-    a["chat"] = {
-        {"model", "chat"}, {"endpoint", "https://example.org/chat"}, {"credential_env", "L2D_TEST_TOKEN"}};
+    auto& a = j["agent"];
+    a["model"] = {
+        {"name", "chat"}, {"endpoint", "https://example.org/chat"}, {"credential_env", "L2D_TEST_TOKEN"}};
     a["mcp"] = {{"enabled", true}, {"servers", {{"disabled", {{"enabled", false}}}}}};
     CHECK(ModuleConfig::parse(j.dump()).llm.extraBody == "{}");
-    auto& extra = a["chat"]["extra_body"];
+    auto& extra = a["model"]["extra_body"];
     extra = Json::array();
     CHECK(rejected());
     for (auto field : {"model", "messages", "stream", "tools", "api_key"}) {
@@ -62,15 +61,19 @@ int main() {
     qputenv("L2D_TEST_TOKEN", "private-test-key");
     auto active = ModuleConfig::parse(j.dump());
     CHECK(active.resolveCredentials().empty() && active.llm.api_key == "private-test-key" && !active.tts);
-    j.erase("active_agent");
-    j["speech"]["stt"] = {{"model", "test"}, {"endpoint", "http://example.org/input"}};
-    j["speech"]["stt"]["enabled"] = false;
+    a.erase("model");
+    auto& physical = a["physical"];
+    auto& stt = physical["hearing"]["stt"];
+    stt = {{"model", "test"}, {"endpoint", "http://example.org/input"}};
     CHECK(!ModuleConfig::parse(j.dump()).stt);
-    j["speech"]["stt"]["enabled"] = true;
+    physical["hearing"]["enabled"] = true;
     CHECK(rejected());
-    j["speech"]["stt"]["endpoint"] = "http://127.0.0.1:8081/input";
+    stt["endpoint"] = "http://127.0.0.1:8081/input";
     CHECK(ModuleConfig::parse(j.dump()).stt && active.llm && !active.stt);
-    j["speech"]["tts"] = {{"model", "test"}, {"endpoint", "https://example.org/speech"}, {"voice", "sample"}};
-    CHECK(ModuleConfig::parse(j.dump()).tts);
+    physical["speech"] = {
+        {"enabled", true},
+        {"auto_speak", false},
+        {"tts", {{"model", "test"}, {"endpoint", "https://example.org/speech"}, {"voice", "sample"}}}};
+    CHECK(ModuleConfig::parse(j.dump()).tts && !ModuleConfig::parse(j.dump()).autoSpeak);
     CHECK(writeJson(file, j) && readJson(file).dump().find("private-test-key") == std::string::npos);
 }

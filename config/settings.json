@@ -1,50 +1,80 @@
 {
   "schema_version": 1,
-  "logging": {
-    "event_level": "info"
-  },
-  "active_agent": "local",
-  "agents": {
-    "local": {
-      "backend": "builtin",
-      "chat": {
-        "enabled": false,
-        "endpoint": "http://127.0.0.1:8888/v1/chat/completions",
-        "model": "chat-model",
-        "credential_env": "",
-        "system_prompt": "",
-        "stream": true,
-        "images": false,
-        "extra_body": {},
-        "timeout_ms": 30000
-      },
-      "mcp": {
-        "enabled": false,
-        "listen_addr": "127.0.0.1",
-        "port": 8889,
-        "servers": {}
-      }
-    }
-  },
-  "speech": {
-    "stt": {
-      "enabled": false,
-      "endpoint": "http://127.0.0.1:8081/v1/audio/transcriptions",
-      "model": "recognizer",
-      "credential_env": "",
-      "mode": "recording",
-      "language": "",
-      "server_vad": false,
-      "timeout_ms": 30000
+  "agent": {
+    "logging": {
+      "event_level": "info"
     },
-    "tts": {
+    "model": {
       "enabled": false,
-      "endpoint": "http://127.0.0.1:8082/v1/audio/speech",
-      "model": "synthesizer",
+      "endpoint": "http://127.0.0.1:8888/v1/chat/completions",
       "credential_env": "",
-      "voice": "default",
-      "mode": "wav",
-      "timeout_ms": 30000
+      "stream": true,
+      "images": false,
+      "extra_body": {},
+      "timeout_ms": 30000,
+      "name": "chat-model"
+    },
+    "prompt": {
+      "files": [],
+      "text": ""
+    },
+    "context": {
+      "max_tokens": 32768,
+      "reserved_output_tokens": 4096,
+      "compact": {
+        "threshold": 0.8,
+        "target": 0.4,
+        "preserve_recent_turns": 4
+      }
+    },
+    "history": {
+      "enabled": true
+    },
+    "skills": {
+      "directories": [
+        "skills"
+      ]
+    },
+    "tools": {
+      "history_search": {
+        "enabled": true
+      },
+      "screenshot": {
+        "enabled": false
+      },
+      "shell": {
+        "enabled": false
+      }
+    },
+    "mcp": {
+      "enabled": false,
+      "servers": {}
+    },
+    "physical": {
+      "speech": {
+        "enabled": false,
+        "auto_speak": true,
+        "tts": {
+          "endpoint": "http://127.0.0.1:8082/v1/audio/speech",
+          "model": "synthesizer",
+          "credential_env": "",
+          "voice": "default",
+          "mode": "wav",
+          "timeout_ms": 30000
+        }
+      },
+      "hearing": {
+        "enabled": false,
+        "stt": {
+          "endpoint": "http://127.0.0.1:8081/v1/audio/transcriptions",
+          "model": "recognizer",
+          "credential_env": "",
+          "mode": "recording",
+          "language": "",
+          "server_vad": false,
+          "timeout_ms": 30000
+        }
+      }
     }
   }
 }

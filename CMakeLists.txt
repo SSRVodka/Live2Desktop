@@ -29,9 +29,9 @@ option(CORE_ONLY "Build the application logic without desktop dependencies" OFF)
 if(NOT CORE_ONLY)
   option(BUILD_SHARED_LIBS "Build shared libraries" ON)
 endif()
-add_subdirectory(libraries/interaction)
+add_subdirectory(libraries/agent)
 add_library(application_core STATIC src/drivers/wavFileHandler.cpp)
-target_link_libraries(application_core PUBLIC interaction)
+target_link_libraries(application_core PUBLIC agent)
 target_include_directories(application_core PUBLIC ${PROJECT_SOURCE_DIR}/src)
 set_target_properties(application_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 if(BUILD_TESTING)
@@ -99,12 +99,12 @@ if(FRAMEWORK_USE_GLAD_GLLOADER)
   add_compile_definitions(USE_GLAD_GLLOADER)
 endif()
 
-# Find Qt libraries
-find_package(Qt5 5.15 COMPONENTS Core Gui Widgets Concurrent Network Multimedia REQUIRED)
-if(NOT INTERACTION_AUDIO OR NOT INTERACTION_OPENAI)
-  message(FATAL_ERROR "The desktop needs INTERACTION_AUDIO and INTERACTION_OPENAI. Use CORE_ONLY to omit them.")
+if(NOT AGENT_AUDIO)
+  message(FATAL_ERROR "Live2Desktop requires AGENT_AUDIO. Use CORE_ONLY for a text-only build.")
 endif()
 
+# Find Qt libraries
+find_package(Qt5 5.15 COMPONENTS Core Gui Widgets Concurrent Network Multimedia REQUIRED)
 # Make executable app.
 add_executable(${APP_NAME} src/main.cpp icon.rc)
 add_library(desktop STATIC)
@@ -115,10 +115,6 @@ add_library(desktop STATIC)
 add_subdirectory(${PROJECT_SOURCE_DIR}/src/utils)
 add_subdirectory(${PROJECT_SOURCE_DIR}/src/modules/audio)
 add_subdirectory(${PROJECT_SOURCE_DIR}/src/modules/hotkey)
-add_subdirectory(${PROJECT_SOURCE_DIR}/src/modules/chat)
-
-# MCP library (libname: mcp)
-add_subdirectory(${PROJECT_SOURCE_DIR}/thirdParty/mcp.cpp)
 
 # -------------- Build App --------------
 
@@ -142,8 +138,6 @@ set(MOC_HEADERS
 
 set(MAIN_SRC
   src/config/settings.cpp
-  src/modules/chat/mcpRuntime.cpp
-  src/modules/chat/builtinAgent.cpp
   src/modules/sessionAdapter.cpp
 
 
@@ -204,10 +198,8 @@ target_link_libraries(desktop PUBLIC
 target_link_libraries(desktop PUBLIC
   application_core
   utils
-  modulechat
   moduleaudio
   modulehotkey
-  mcp
 )
 
 # Copy resource directory to build directory.
@@ -231,9 +223,9 @@ else()
   unix_build()
 endif()
 
-add_library(settings STATIC src/config/module_config.cpp src/drivers/resourceLoader.cpp)
+add_library(settings STATIC src/drivers/resourceLoader.cpp)
 target_include_directories(settings PUBLIC src ${THIRD_PARTY_PATH})
-target_link_libraries(settings PUBLIC Qt5::Core interaction)
+target_link_libraries(settings PUBLIC Qt5::Core agent)
 target_link_libraries(desktop PUBLIC settings Framework)
 
 if(BUILD_TESTING)
@@ -248,7 +240,7 @@ install(DIRECTORY "${PROJECT_SHADER_PATH}/" DESTINATION bin/ProjectShaders COMPO
 install(FILES config/settings.json DESTINATION bin/config COMPONENT Desktop)
 if(UNIX AND BUILD_SHARED_LIBS)
   set_target_properties(Live2Desktop PROPERTIES BUILD_WITH_INSTALL_RPATH ON INSTALL_RPATH "$ORIGIN/../lib")
-  foreach(dep IN ITEMS utils modulehotkey mcp interaction)
+  foreach(dep IN ITEMS utils modulehotkey mcp agent)
     set_target_properties(${dep} PROPERTIES BUILD_WITH_INSTALL_RPATH ON INSTALL_RPATH "$ORIGIN")
     install(TARGETS ${dep} LIBRARY DESTINATION lib COMPONENT Desktop)
   endforeach()

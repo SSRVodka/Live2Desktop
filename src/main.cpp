@@ -15,7 +15,9 @@
 
 namespace {
 volatile std::sig_atomic_t stopping = 0;
-void requestStop(int) { stopping = 1; }
+void requestStop(int) {
+    stopping = 1;
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -43,8 +45,16 @@ int main(int argc, char** argv) {
     const auto options = settings::load(warning);
     if (!warning.isEmpty())
         QMessageBox::warning(nullptr, appName, warning);
-    SessionAdapter adapter(options);
-    mainWindow window(catalog, adapter);
+    std::unique_ptr<SessionAdapter> adapter;
+    try {
+        adapter = std::make_unique<SessionAdapter>(options);
+    } catch (const std::exception& e) {
+        QMessageBox::warning(nullptr, appName,
+                             QObject::tr("Could not open agent session. Starting offline.\n") +
+                                 QString::fromUtf8(e.what()));
+        adapter = std::make_unique<SessionAdapter>(ModuleConfig{});
+    }
+    mainWindow window(catalog, *adapter);
     QTimer shutdown;
     QObject::connect(&shutdown, &QTimer::timeout, &app, [&] {
         if (stopping)

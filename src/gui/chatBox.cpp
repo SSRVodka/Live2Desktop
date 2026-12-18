@@ -22,7 +22,7 @@
 #include <QShortcut>
 #include <QStandardPaths>
 #include <QVBoxLayout>
-using namespace interaction;
+using namespace agent;
 
 namespace {
 enum Glyph { More, Attach, Mic, Arrow, Stop, Remove, Chat };

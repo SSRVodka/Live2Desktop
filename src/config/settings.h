@@ -1,5 +1,5 @@
 #pragma once
-#include "config/module_config.h"
+#include "agent/config.h"
 #include <QString>
 class QWidget;
 namespace settings {

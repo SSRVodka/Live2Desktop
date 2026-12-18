@@ -1,0 +1,89 @@
+#pragma once
+#include "agent/runtime.h"
+#include "tools/mcp.h"
+#include <future>
+#include <mutex>
+#include <optional>
+#include <unordered_map>
+struct sqlite3;
+namespace agent {
+class History {
+    sqlite3* db = nullptr;
+    std::filesystem::path assets;
+    std::string conversation;
+
+  public:
+    uint64_t covered = 0;
+    std::string checkpoint;
+    std::map<uint64_t, std::string> continuation;
+    History(const ModuleConfig&, const std::string&, std::vector<Message>&);
+    ~History();
+    void save(const std::vector<Message>&, size_t);
+    void compact(uint64_t, std::string);
+    void clear();
+};
+struct Skill {
+    std::filesystem::path path;
+    std::string description;
+};
+struct Http {
+    virtual ~Http() = default;
+    virtual void poll() = 0;
+    static std::unique_ptr<Http> start(Session&, Operation, const LLMConfig&, std::string, bool);
+};
+using Clock = std::chrono::steady_clock;
+class Runtime {
+    Session& session;
+    ModuleConfig config;
+    History repository;
+    McpRuntime mcp;
+    std::map<std::string, Skill> skills;
+    std::map<std::string, std::string> activeSkills;
+    std::map<std::string, Tool> registry;
+    std::set<std::string> exposed;
+    std::unique_ptr<Http> http;
+    std::mutex postMutex;
+    std::deque<std::function<void(Session&)>> posted;
+    struct Job {
+        Request request;
+        Tool tool;
+        std::atomic<bool> cancel{false};
+        Operation batch = 0;
+        size_t index = 0;
+        uint64_t revision = 0;
+        Clock::time_point deadline;
+        std::future<std::pair<Decision, std::string>> checks;
+        std::future<ToolResult> task;
+        bool waiting = false, terminal = false;
+    };
+    std::map<Operation, std::unique_ptr<Job>> jobs;
+    size_t resultStart = 0;
+    size_t remaining = 0;
+    unsigned rounds = 0;
+    void discoverSkills();
+    void builtins();
+    std::string activate(const std::string&);
+    std::string definitions() const;
+    std::string prompt() const;
+    std::vector<Message> context(bool);
+    Operation schedule(std::string, std::string, Operation, size_t, bool);
+    void execute(Job&);
+    void complete(Job&, Status, ToolResult);
+    void step(Job&);
+    ToolResult local(const Request&);
+
+  public:
+    bool ready = true;
+    std::string reasoning;
+    Runtime(Session&, const ModuleConfig&);
+    ~Runtime();
+    friend class Session;
+    void request();
+    void run(std::vector<ToolCall>);
+    void endTurn();
+    void cancel();
+    void poll();
+};
+ToolResult platformTool(const std::string&, const std::string&, const std::atomic<bool>&);
+bool platformAvailable(const std::string&);
+} // namespace agent

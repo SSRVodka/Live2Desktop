@@ -1,7 +1,8 @@
-#include "interaction/session.h"
+#include "agent/session.h"
 #include "core/avatar.h"
 #include <iostream>
-using namespace interaction;
+#include <thread>
+using namespace agent;
 
 #define CHECK(expr)                                                                                          \
     do {                                                                                                     \
@@ -27,19 +28,18 @@ struct FakeAvatar final : AvatarEngine {
     void tap() override {}
 };
 
-struct Fake : SessionServices, IAgentBackend {
-    Operation requestId = 0, toolId = 0, captureId = 0, speechId = 0;
+struct Fake : SessionServices, ModelProvider {
+    Operation requestId = 0, captureId = 0, speechId = 0;
     int requests = 0, stops = 0, inputs = 0;
     std::string spoken;
     bool captureEnabled() const override { return true; }
     bool speechEnabled() const override { return true; }
     void changed() override {}
-    void request(Operation id, const std::vector<Message>&) override {
+    void request(Operation id, const ModelRequest&) override {
         requestId = id;
         ++requests;
     }
     void cancelRequest() override {}
-    void runTools(Operation id, std::vector<ToolCall>) override { toolId = id; }
     void record(Operation id) override {
         captureId = id;
         ++inputs;
@@ -55,6 +55,8 @@ struct Fake : SessionServices, IAgentBackend {
 int main() {
     Fake io;
     Session session(io, io);
+    for (auto name : {"foo", "bar"})
+        CHECK(session.addTool({name, "", "{}", [](auto&, auto&) { return ToolResult{"ok"}; }}));
     const auto& state = session.state();
     session.toggleRecording(Input::Hotkey);
     session.toggleRecording(Input::Dialog);
@@ -76,8 +78,10 @@ int main() {
     avatar.look(0, 1);
     avatar.tap();
     CHECK(avatar.load("second") && fake.name == "second" && state.generation == Generation::Tools);
-    session.toolResults(io.toolId, {"ok", "error"});
-    session.toolResults(io.toolId, {"duplicate", "duplicate"});
+    for (int i = 0; i < 500 && session.usingTools(); ++i) {
+        session.poll();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
     CHECK(io.requests == 2 && state.history.size() == 4);
     CHECK(state.history[2].toolId == "A" && state.history[3].toolId == "B");
     session.chunk(first, "stale");
@@ -106,6 +110,6 @@ int main() {
     CHECK(session.submit("cancel"));
     session.reply(io.requestId, "", {{"C", "foo", "{}"}});
     session.cancel();
-    session.toolResults(io.toolId, {"late"});
+    session.poll();
     CHECK(state.ready() && state.history.empty() && io.requests == 4);
 }

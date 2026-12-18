@@ -1,25 +1,25 @@
 #include "modules/sessionAdapter.h"
-#include "modules/chat/builtinAgent.h"
+#include <QTimer>
 #include "modules/audio/audio_handler.h"
-#include "interaction/logging.h"
+#include "agent/logging.h"
 #include "utils/logger.h"
-using namespace interaction;
+using namespace agent;
 
-SessionAdapter::SessionAdapter(const ModuleConfig& settings, IAgentBackend* external)
-    : builtin(external ? nullptr : std::make_unique<BuiltinAgent>()),
-      backend(external ? *external : static_cast<IAgentBackend&>(*builtin)), session(backend, *this) {
+SessionAdapter::SessionAdapter(const ModuleConfig& settings, ModelProvider* external)
+    : session("default", settings, nullptr, this, external) {
+    auto* pump = new QTimer(this);
+    connect(pump, &QTimer::timeout, this, [this] { session.poll(); });
+    pump->start(12);
     if (settings.eventLevel != EventLevel::Off)
         session.subscribe(EventLog{settings.eventLevel, [](EventLevel level, const std::string& line) {
-            switch (level) {
-            case EventLevel::Error: stdLogger.Exception("%s", line.c_str()); break;
-            case EventLevel::Warn: stdLogger.Warning("%s", line.c_str()); break;
-            case EventLevel::Info: stdLogger.Info("%s", line.c_str()); break;
-            case EventLevel::Debug: stdLogger.Debug("%s", line.c_str()); break;
-            case EventLevel::Off: break;
-            }
-        }});
-    if (builtin)
-        builtin->start(session, settings);
+                                       switch (level) {
+                                       case EventLevel::Error: stdLogger.Exception("%s", line.c_str()); break;
+                                       case EventLevel::Warn: stdLogger.Warning("%s", line.c_str()); break;
+                                       case EventLevel::Info: stdLogger.Info("%s", line.c_str()); break;
+                                       case EventLevel::Debug: stdLogger.Debug("%s", line.c_str()); break;
+                                       case EventLevel::Off: break;
+                                       }
+                                   }});
     automatic = settings.stt.mode == "realtime" && settings.stt.automatic;
     synthesis = bool(settings.tts);
     recognition = bool(settings.stt);
@@ -66,7 +66,9 @@ SessionAdapter::~SessionAdapter() {
     }
 }
 
-bool SessionAdapter::toolsReady() const { return !builtin || builtin->toolsReady(); }
+bool SessionAdapter::toolsReady() const {
+    return session.toolsReady();
+}
 
 void SessionAdapter::record(Operation id) {
     QMetaObject::invokeMethod(audio, [a = audio, id] { a->record(id); }, Qt::QueuedConnection);

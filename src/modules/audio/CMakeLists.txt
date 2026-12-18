@@ -1,7 +1,7 @@
 add_library(moduleaudio STATIC devices.cpp audio_handler.cpp audio_handler.h)
 set_property(TARGET moduleaudio PROPERTY AUTOMOC ON)
 target_include_directories(moduleaudio PUBLIC ${PROJECT_SOURCE_DIR}/src)
-target_link_libraries(moduleaudio PUBLIC interaction Qt5::Network Qt5::Multimedia)
+target_link_libraries(moduleaudio PUBLIC agent Qt5::Network Qt5::Multimedia)
 find_package(Qt5WebSockets QUIET)
 if(TARGET Qt5::WebSockets)
     target_link_libraries(moduleaudio PUBLIC Qt5::WebSockets)

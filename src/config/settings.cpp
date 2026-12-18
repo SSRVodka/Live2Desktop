@@ -38,7 +38,10 @@ QString read() {
 ModuleConfig load(QString& warning) {
     warning.clear();
     try {
-        auto settings = ModuleConfig::parse(read().toStdString());
+        auto settings =
+            ModuleConfig::parse(read().toStdString(), QFileInfo(path()).absolutePath().toStdString());
+        settings.dataDirectory =
+            QStandardPaths::writableLocation(QStandardPaths::AppDataLocation).toStdString();
         for (auto& error : settings.resolveCredentials())
             warning += QString::fromStdString(error) + "\n";
         return settings;
@@ -49,7 +52,7 @@ ModuleConfig load(QString& warning) {
 }
 void save(const QString& text) {
     const auto bytes = text.toUtf8();
-    ModuleConfig::parse(bytes.toStdString());
+    ModuleConfig::parse(bytes.toStdString(), QFileInfo(path()).absolutePath().toStdString());
     QSaveFile file(path());
     if (!QDir().mkpath(QFileInfo(path()).absolutePath()) || !file.open(QIODevice::WriteOnly) ||
         file.write(bytes) != bytes.size() || !file.commit())
@@ -60,10 +63,10 @@ void edit(QWidget* owner) {
     dialog.setWindowTitle("Service settings");
     dialog.resize(640, 480);
     QVBoxLayout layout(&dialog);
-    auto* help = new QLabel(
-        "Set enabled to true for chat, stt (microphone) or tts (voice). Enter each endpoint, model "
-        "and voice. If a key is required, put its environment variable name in credential_env.\n"
-        "Choose off, error, warn, info or debug for event_level. Save and restart to apply.");
+    auto* help =
+        new QLabel("Set enabled to true for model, hearing or speech. Enter each endpoint, model "
+                   "and voice. If a key is required, put its environment variable name in credential_env.\n"
+                   "Choose off, error, warn, info or debug for event_level. Save and restart to apply.");
     help->setWordWrap(true);
     layout.addWidget(help);
     auto* location = new QLabel(path());

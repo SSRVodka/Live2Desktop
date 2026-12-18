@@ -2,7 +2,7 @@
 #include <QAudioInput>
 #include <QAudioOutput>
 #include <stdexcept>
-using namespace interaction::audio;
+using namespace agent::audio;
 namespace {
 QAudioFormat choose(const QAudioDeviceInfo& device, int rate) {
     QAudioFormat f;

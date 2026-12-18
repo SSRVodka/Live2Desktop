@@ -1,7 +1,7 @@
 #include "gui/chatBox.h"
 #include "gui/theme.h"
 #include "modules/sessionAdapter.h"
-#include "interaction/remote_agent.h"
+#include "agent/provider.h"
 #include <QApplication>
 #include <QBuffer>
 #include <QClipboard>
@@ -17,8 +17,9 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
+#include <thread>
 
-using namespace interaction;
+using namespace agent;
 #define CHECK(x)                                                                                             \
     do {                                                                                                     \
         if (!(x)) {                                                                                          \
@@ -72,7 +73,7 @@ int main(int argc, char** argv) {
     menu.hide();
 
     Operation run = 0;
-    RemoteAgent agent("test", {true, true}, [&](const auto&, auto id, const auto&) { run = id; });
+    CallbackProvider agent("test", {true, true}, [&](const auto&, auto id, const auto&) { run = id; });
     SessionAdapter adapter({}, &agent);
     auto& session = adapter.session;
     ChatBox chat(adapter);
@@ -97,7 +98,7 @@ int main(int argc, char** argv) {
     chat.recordBtn->click();
     session.toggleRecording(Input::Hotkey);
     CHECK(session.state().history.size() == 1 && !session.state().ready());
-    auto timestamp = agent.snapshot().front().timestamp;
+    auto timestamp = session.state().history.front().timestamp;
     session.toolActivity(run, "draw", true);
     session.chunk(run, "This is **formatted** text.", true);
     QImage image(32, 32, QImage::Format_RGB32);
@@ -110,10 +111,10 @@ int main(int argc, char** argv) {
     CHECK(view->model()->rowCount() == 2 && session.state().images.size() == 1);
     themes.select("Light");
     QTest::qWait(40);
-    CHECK(!session.state().ready() && agent.snapshot().front().timestamp == timestamp);
+    CHECK(!session.state().ready() && session.state().history.front().timestamp == timestamp);
     session.toolActivity(run, "draw", false);
     session.reply(run, "");
-    CHECK(session.state().ready() && agent.snapshot().back().attachments.size() == 1);
+    CHECK(session.state().ready() && session.state().history.back().attachments.size() == 1);
     auto choose = [&](QString name, Qt::GlobalColor color) {
         const auto filePath = dir.filePath(name);
         image.fill(color);
@@ -137,7 +138,7 @@ int main(int argc, char** argv) {
     CHECK(!chat.sendBtn->isEnabled());
     CHECK(choose("first.png", Qt::red) && choose("replacement.png", Qt::green));
     chat.sendBtn->click();
-    auto& frame = agent.snapshot().back().attachments.at(0);
+    auto& frame = session.state().history.back().attachments.at(0);
     CHECK(QImage::fromData(QByteArray::fromStdString(frame.bytes)).pixelColor(0, 0) == Qt::green);
     session.cancel();
     for (int i = 0; i < 55; ++i) {
@@ -169,4 +170,34 @@ int main(int argc, char** argv) {
     CHECK(work.contains(reopened.geometry()));
     reopened.sendBtn->click();
     CHECK(session.state().ready() && view->model()->rowCount() == 112);
+
+    struct Model : ModelProvider {
+        Operation current = 0;
+        void request(Operation id, const ModelRequest&) override { current = id; }
+        void cancelRequest() override {}
+    } model;
+    std::atomic<bool> release{false};
+    SessionAdapter tools({}, &model);
+    auto& active = tools.session;
+    CHECK(active.addTool({"draw", "Draw an image", "{}", [&](auto&, auto& stop) {
+        while (!release && !stop)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        return ToolResult{"finished"};
+    }}));
+    {
+        ChatBox initial(tools);
+        CHECK(active.submit("draw"));
+        active.reply(model.current, "", {{"canvas", "draw", "{}"}});
+        CHECK(QTest::qWaitFor([&]{return active.state().history.back().toolStatus == "running";}));
+    }
+    ChatBox attached(tools);
+    auto* rows = attached.findChild<QListView*>("conversation")->model();
+    CHECK(rows->rowCount() == 3);
+    QPersistentModelIndex call(rows->index(2, 0));
+    CHECK(call.data().toString().contains("canvas") && call.data().toString().contains("running"));
+    release = true;
+    CHECK(QTest::qWaitFor([&]{return !active.usingTools();}));
+    CHECK(call.isValid() && call.data().toString().contains("completed"));
+    active.reply(model.current, "done");
+    CHECK(rows->rowCount() == 4 && active.state().ready());
 }
