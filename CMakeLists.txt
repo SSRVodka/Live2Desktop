@@ -9,7 +9,7 @@ set(ROOT_PATH ${CMAKE_CURRENT_SOURCE_DIR})
 set(CORE_PATH ${ROOT_PATH}/Core)
 set(FRAMEWORK_PATH ${ROOT_PATH}/Framework)
 set(THIRD_PARTY_PATH ${ROOT_PATH}/thirdParty)
-set(RES_PATH ${ROOT_PATH}/Resources)
+set(RES_PATH ${ROOT_PATH}/Resources CACHE PATH "Model resources to stage")
 
 # Set project.
 project(${APP_NAME} VERSION 0.2)

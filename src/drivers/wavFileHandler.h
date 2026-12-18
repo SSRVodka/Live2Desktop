@@ -9,6 +9,7 @@
 #pragma once
 
 #include <CubismFramework.hpp>
+#include <Motion/IParameterProvider.hpp>
 
 #include <Utils/CubismString.hpp>
 
@@ -18,7 +19,7 @@
   * 
   * @attention Only 16bit wav file reading is implemented.
   */
-class WavFileHandler {
+class WavFileHandler : public Csm::IParameterProvider {
 public:
     WavFileHandler();
     ~WavFileHandler();
@@ -30,7 +31,8 @@ public:
      * @retval true     updated
      * @retval false    not updated
      */
-    Csm::csmBool Update(Csm::csmFloat32 deltaTimeSeconds);
+    Csm::csmBool Update(Csm::csmFloat32 deltaTimeSeconds) override;
+    float GetParameter() override;
 
     /**
      * @brief Start reading the wav file specified in the argument.

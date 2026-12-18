@@ -197,3 +197,9 @@ void WavFileHandler::ReleasePcmData() {
     CSM_FREE(_pcmData);
     _pcmData = NULL;
 }
+
+#include "utils/consts.h"
+float WavFileHandler::GetParameter() {
+    // The Cubism 5-r.5 lip-sync updater applies a fixed weight of 0.8.
+    return GetRms() * (LIP_SYNC_RMS_WEIGHT / 0.8f);
+}

@@ -2,6 +2,7 @@
 #include <QtCore/QPoint>
 #include <QtCore/QSize>
 #include <QtCore/QJsonDocument>
+#include <QtCore/qscopeguard.h>
 #include <QtCore/QJsonObject>
 #include <QtCore/QJsonValue>
 
@@ -143,6 +144,8 @@ void mainWindow::exitApp() {
 }
 
 void mainWindow::switchClicked(QAction* curAct) {
+    animeWidget->makeCurrent();
+    const auto release = qScopeGuard([this] { animeWidget->doneCurrent(); });
     int counter = 0;
     for(QAction *&i: modelList) {
         if(i == curAct)

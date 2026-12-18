@@ -14,14 +14,7 @@
 using namespace std;
 using namespace ModelParameters;
 
-Renderer::Renderer():
-    _programId(0),
-    _renderTarget(SelectTarget_None) {
-    _clearColor[0] = 1.0f;
-    _clearColor[1] = 1.0f;
-    _clearColor[2] = 1.0f;
-    _clearColor[3] = 0.0f;
-
+Renderer::Renderer() {
     /* Touch-related event management. */
     _touchManager = new TouchManager();
 
@@ -33,7 +26,6 @@ Renderer::Renderer():
 }
 
 Renderer::~Renderer() {
-    _renderBuffer.DestroyOffscreenSurface();
     delete _viewMatrix;
     delete _deviceToScreen;
     delete _touchManager;
@@ -146,68 +138,4 @@ float Renderer::TransformScreenX(float deviceX) const {
 
 float Renderer::TransformScreenY(float deviceY) const {
     return _deviceToScreen->TransformY(deviceY);
-}
-
-void Renderer::PreModelDraw(Model& refModel) {
-    /* Framebuffer to use when drawing to a different render target. */
-    Csm::Rendering::CubismOffscreenSurface_OpenGLES2* useTarget = NULL;
-
-    /* When drawing to a different rendering target */
-    if (_renderTarget != SelectTarget_None) {
-        /* Targets to be used */
-        useTarget = (_renderTarget == SelectTarget_ViewFrameBuffer) ? &_renderBuffer : &refModel.GetRenderBuffer();
-
-        /* If the internal drawing target has not been created, create it here. */
-        if (!useTarget->IsValid()) {
-            int width = CoreManager::GetInstance()->GetWindow()->width();
-            int height = CoreManager::GetInstance()->GetWindow()->height();
-            if (width != 0 && height != 0) {
-                /* Model Drawing Canvas. */
-                useTarget->CreateOffscreenSurface(static_cast<csmUint32>(width), static_cast<csmUint32>(height));
-            }
-        }
-
-        /* Rendering start. */
-        useTarget->BeginDraw();
-        useTarget->Clear(_clearColor[0], _clearColor[1], _clearColor[2], _clearColor[3]); // 背景クリアカラー
-    }
-}
-
-void Renderer::PostModelDraw(Model& refModel) {
-    /* Framebuffer to use when drawing to a different render target. */
-    Csm::Rendering::CubismOffscreenSurface_OpenGLES2* useTarget = NULL;
-
-    /* When drawing to a different rendering target */
-    if (_renderTarget != SelectTarget_None) {
-        /* Targets to be used */
-        useTarget = (_renderTarget == SelectTarget_ViewFrameBuffer) ? &_renderBuffer : &refModel.GetRenderBuffer();
-
-        /* End of rendering. */
-        useTarget->EndDraw();
-    }
-
-}
-
-void Renderer::SwitchRenderingTarget(SelectTarget targetType) {
-    _renderTarget = targetType;
-}
-
-void Renderer::SetRenderTargetClearColor(float r, float g, float b) {
-    _clearColor[0] = r;
-    _clearColor[1] = g;
-    _clearColor[2] = b;
-}
-
-
-float Renderer::GetSpriteAlpha(int assign) const {
-    /* Appropriately determined according to the value of `assign`. */
-
-    /* Appropriate difference in alpha as a sample. */
-    float alpha = 0.25f + static_cast<float>(assign) * 0.5f;
-    if (alpha > 1.0f)
-        alpha = 1.0f;
-    else if (alpha < 0.1f)
-        alpha = 0.1f;
-
-    return alpha;
 }

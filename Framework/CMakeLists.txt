@@ -25,7 +25,6 @@ target_sources(${LIB_NAME}
     ${CMAKE_CURRENT_SOURCE_DIR}/Live2DCubismCore.hpp
 
     ${CMAKE_CURRENT_SOURCE_DIR}/AppOpenGLWrapper.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/AppOpenGLWrapper.cpp
 )
 
 # Add sub directories.

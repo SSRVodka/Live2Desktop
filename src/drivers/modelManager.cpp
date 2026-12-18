@@ -1,3 +1,4 @@
+#include <Rendering/OpenGL/CubismOffscreenManager_OpenGLES2.hpp>
 #include <string>
 
 #include <AppOpenGLWrapper.hpp>
@@ -55,6 +56,8 @@ ModelManager::ModelManager()
 
 ModelManager::~ModelManager() {
     ReleaseAllModel();
+    delete _viewMatrix;
+    Rendering::CubismOffscreenManager_OpenGLES2::ReleaseInstance();
 }
 
 void ModelManager::ReleaseAllModel() {
@@ -126,6 +129,8 @@ void ModelManager::OnUpdate() const
     int width = CoreManager::GetInstance()->GetWindow()->width();
     int height = CoreManager::GetInstance()->GetWindow()->height();
 
+    auto* offscreen = Rendering::CubismOffscreenManager_OpenGLES2::GetInstance();
+    offscreen->BeginFrameProcess();
     CubismMatrix44 projection;
     csmUint32 modelCount = _models.GetSize();
     for (csmUint32 i = 0; i < modelCount; ++i) {
@@ -144,17 +149,15 @@ void ModelManager::OnUpdate() const
         if (_viewMatrix != NULL)
             projection.MultiplyByMatrix(_viewMatrix);
 
-        /* Call before drawing a model. */
-        CoreManager::GetInstance()->GetView()->PreModelDraw(*model);
-
+        model->SetRenderTargetSize(width, height);
         model->Update();
         /* Since the reference is passed by reference, 
          * the PROJECTION is transformed. */
         model->Draw(projection);
 
-        /* Call after drawing a model. */
-        CoreManager::GetInstance()->GetView()->PostModelDraw(*model);
     }
+    offscreen->EndFrameProcess();
+    offscreen->ReleaseStaleRenderTextures();
 }
 
 bool ModelManager::ChangeScene(Csm::csmChar* name) {
@@ -178,37 +181,6 @@ bool ModelManager::ChangeScene(Csm::csmChar* name) {
         return false;
     }
 
-    /*
-     * Present a sample that displays model semi-transparency.
-     * If USE_RENDER_TARGET and USE_MODEL_RENDER_TARGET are defined here, then
-     * draw the model on another render target, and stick the drawing result as a texture on another sprite.
-     */
-    {
-#if defined(USE_RENDER_TARGET)
-        // Select this option when drawing to a target owned by Renderer.
-        Renderer::SelectTarget useRenderTarget = Renderer::SelectTarget_ViewFrameBuffer;
-#elif defined(USE_MODEL_RENDER_TARGET)
-        // Select this option when drawing to the target of each Model.
-        Renderer::SelectTarget useRenderTarget = Renderer::SelectTarget_ModelFrameBuffer;
-#else
-        // Render to default main frame buffer (normal)
-        Renderer::SelectTarget useRenderTarget = Renderer::SelectTarget_None;
-#endif
-
-#if defined(USE_RENDER_TARGET) || defined(USE_MODEL_RENDER_TARGET)
-        /* As a sample of attaching alpha to individual models,
-         * create another model and shift the position slightly. */
-        _models.PushBack(new Model());
-        _models[1]->LoadAssets(modelPath.c_str(), modelJsonName.c_str());
-        _models[1]->GetModelMatrix()->TranslateX(0.2f);
-#endif
-
-        CoreManager::GetInstance()->GetView()->SwitchRenderingTarget(useRenderTarget);
-
-        /* Clear background color when selecting a different rendering destination. */
-        float clearColor[3] = { 0.0f, 0.0f, 0.0f };
-        CoreManager::GetInstance()->GetView()->SetRenderTargetClearColor(clearColor[0], clearColor[1], clearColor[2]);
-    }
     return true;
 }
 

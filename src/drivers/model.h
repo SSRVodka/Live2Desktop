@@ -9,7 +9,6 @@
 #pragma once
 
 #include <Model/CubismUserModel.hpp>
-#include <Rendering/OpenGL/CubismOffscreenSurface_OpenGLES2.hpp>
 #include <Type/csmRectF.hpp>
 
 #include <CubismFramework.hpp>
@@ -132,10 +131,7 @@ public:
      */
     virtual Csm::csmBool HitTest(const Csm::csmChar* hitAreaName, Csm::csmFloat32 x, Csm::csmFloat32 y);
 
-    /**
-     * @brief Obtaining the buffer to be used when drawing to a different target.
-     */
-    Csm::Rendering::CubismOffscreenSurface_OpenGLES2& GetRenderBuffer();
+    bool _motionUpdated = false;
 
 protected:
     /**
@@ -208,7 +204,6 @@ private:
 
     WavFileHandler _wavFileHandler; /**< wav file handler. */
 
-    Csm::Rendering::CubismOffscreenSurface_OpenGLES2  _renderBuffer;  /**< Drawing destination other than frame buffer. */
 };
 
 

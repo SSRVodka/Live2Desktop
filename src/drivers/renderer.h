@@ -13,7 +13,6 @@
 
 #include <Math/CubismMatrix44.hpp>
 #include <Math/CubismViewMatrix.hpp>
-#include <Rendering/OpenGL/CubismOffscreenSurface_OpenGLES2.hpp>
 
 class TouchManager;
 class Model;
@@ -24,15 +23,6 @@ class Model;
  */
 class Renderer {
 public:
-
-    /**
-     * @brief Model rendering destination
-     */
-    enum SelectTarget {
-        SelectTarget_None,                /**< Render to default frame buffer */
-        SelectTarget_ModelFrameBuffer,    /**< Rendering to each Model's own framebuffer */
-        SelectTarget_ViewFrameBuffer,     /**< Rendering to the frame buffer held by `Renderer` */
-    };
 
     Renderer();
     ~Renderer();
@@ -93,44 +83,8 @@ public:
     */
     float TransformScreenY(float deviceY) const;
 
-    /**
-     * @brief Called just before drawing a single model.
-     */
-    void PreModelDraw(Model& refModel);
-
-    /**
-     * @brief Called immediately after drawing one model.
-     */
-    void PostModelDraw(Model& refModel);
-
-    /**
-     * @brief Draws a model on a different rendering target.
-     * 
-     * Determine alpha when rendering.
-     */
-    float GetSpriteAlpha(int assign) const;
-
-    /**
-     * @brief Switch rendering destination.
-     */
-    void SwitchRenderingTarget(SelectTarget targetType);
-
-    /**
-     * @brief Clear background color setting when 
-     *        switching to a rendering destination other than the default.
-     * @param[in]   r   Red(0.0~1.0)
-     * @param[in]   g   Green(0.0~1.0)
-     * @param[in]   b   Blue(0.0~1.0)
-     */
-    void SetRenderTargetClearColor(float r, float g, float b);
-
 private:
     TouchManager* _touchManager;            /**< Touch Manager */
     Csm::CubismMatrix44* _deviceToScreen;   /**< Device to screen matrix */
     Csm::CubismViewMatrix* _viewMatrix;     /**< viewMatrix */
-    GLuint _programId;                      /**< shader ID */
-    
-    Csm::Rendering::CubismOffscreenSurface_OpenGLES2 _renderBuffer;   /**< Some modes render Cubism model results this way. */
-    SelectTarget _renderTarget;     /**< Choice of rendering destination. */
-    float _clearColor[4];           /**< Rendering target clear color. */
 };

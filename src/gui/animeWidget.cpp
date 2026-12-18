@@ -14,19 +14,33 @@ namespace {
 AnimeWidget::AnimeWidget(QWidget *parent)
     : QOpenGLWidget(parent) {
     setAttribute(Qt::WA_TranslucentBackground);
+    auto surface = format();
+    surface.setAlphaBufferSize(8);
+    setFormat(surface);
 
-    this->makeCurrent();
     this->startTimer(fps);
 }
 
-AnimeWidget::~AnimeWidget() {}
+AnimeWidget::~AnimeWidget() {
+    cleanup();
+}
+
+void AnimeWidget::cleanup() {
+    if (!initialized) return;
+    disconnect(context(), nullptr, this, nullptr);
+    makeCurrent();
+    CoreManager::ReleaseInstance();
+    doneCurrent();
+    initialized = false;
+}
 
 bool AnimeWidget::startLipSync(const std::string &filePath) const {
     return CoreManager::GetInstance()->InitiateLipSync(filePath);
 }
 
 void AnimeWidget::initializeGL() {
-    CoreManager::GetInstance()->Initialize(this);
+    connect(context(), &QOpenGLContext::aboutToBeDestroyed, this, &AnimeWidget::cleanup);
+    initialized = CoreManager::GetInstance()->Initialize(this);
     CoreManager::GetInstance()->resize(this->width(),this->height());
 }
 

@@ -59,6 +59,7 @@ void CoreManager::Release() {
     ModelManager::ReleaseInstance();
 
     CubismFramework::Dispose();
+    CubismFramework::CleanUp();
 }
 
 

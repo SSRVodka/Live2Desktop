@@ -3,14 +3,8 @@
 macro(win_build)
 
 # Detect compiler.
-if(MSVC_VERSION MATCHES 1800)
-  # Visual Studio 2013
-  set(COMPILER 120)
-  message(STATUS "Visual Studio 2013 detected.")
-elseif(MSVC_VERSION MATCHES 1900)
-  # Visual Studio 2015
-  set(COMPILER 140)
-  message(STATUS "Visual Studio 2015 detected.")
+if(MSVC_VERSION LESS 1910)
+  message(FATAL_ERROR "Cubism 5-r.5 requires MSVC 2017 or later.")
 elseif(MSVC_VERSION GREATER_EQUAL 1910 AND MSVC_VERSION LESS 1920)
   # Visual Studio 2017
   set(COMPILER 141)

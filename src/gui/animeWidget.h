@@ -23,6 +23,10 @@ public:
 
     bool startLipSync(const std::string &filePath) const;
 
+private:
+    void cleanup();
+    bool initialized = false;
+
 protected:
     void initializeGL() override;
     void paintGL() override;

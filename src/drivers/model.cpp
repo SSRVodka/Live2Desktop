@@ -1,3 +1,11 @@
+#include "Motion/CubismBreathUpdater.hpp"
+#include "Motion/CubismLookUpdater.hpp"
+#include "Motion/CubismExpressionUpdater.hpp"
+#include "Motion/CubismEyeBlinkUpdater.hpp"
+#include "Motion/CubismLipSyncUpdater.hpp"
+#include "Motion/CubismPhysicsUpdater.hpp"
+#include "Motion/CubismPoseUpdater.hpp"
+
 #include <fstream>
 #include <vector>
 
@@ -60,7 +68,6 @@ Model::Model()
 }
 
 Model::~Model() {
-    _renderBuffer.DestroyOffscreenSurface();
 
     ReleaseMotions();
     ReleaseExpressions();
@@ -92,9 +99,10 @@ bool Model::LoadAssets(const csmChar* dir, const csmChar* fileName) {
     ICubismModelSetting* setting = new CubismModelSettingJson(buffer, size);
     DeleteBuffer(buffer, path.GetRawString());
 
-    SetupModel(setting);
+    if (!SetupModel(setting)) return false;
 
-    CreateRenderer();
+    auto *window = CoreManager::GetInstance()->GetWindow();
+    CreateRenderer(window->width(), window->height());
 
     SetupTextures();
     return true;
@@ -225,6 +233,35 @@ bool Model::SetupModel(ICubismModelSetting* setting)
         }
     }
 
+    if (!_model || !_modelMatrix) return false;
+    _updateScheduler.AddUpdatableList(CSM_NEW CubismExpressionUpdater(*_expressionManager));
+    if (_physics) _updateScheduler.AddUpdatableList(CSM_NEW CubismPhysicsUpdater(*_physics));
+    if (_pose) _updateScheduler.AddUpdatableList(CSM_NEW CubismPoseUpdater(*_pose));
+    if (_eyeBlink) _updateScheduler.AddUpdatableList(CSM_NEW CubismEyeBlinkUpdater(_motionUpdated, *_eyeBlink));
+    _updateScheduler.AddUpdatableList(CSM_NEW CubismBreathUpdater(*_breath));
+    _updateScheduler.AddUpdatableList(CSM_NEW CubismLipSyncUpdater(_lipSyncIds, _wavFileHandler));
+
+    // Look
+    {
+        _look = CubismLook::Create();
+
+        csmVector<CubismLook::LookParameterData> lookParameters;
+
+        lookParameters.PushBack(CubismLook::LookParameterData(_idParamAngleX, 30.0f));
+        lookParameters.PushBack(CubismLook::LookParameterData(_idParamAngleY, 0.0f, 30.0f));
+        lookParameters.PushBack(CubismLook::LookParameterData(_idParamAngleZ, 0.0f, 0.0f, -30.0f));
+        lookParameters.PushBack(CubismLook::LookParameterData(_idParamBodyAngleX, 10.0f));
+        lookParameters.PushBack(CubismLook::LookParameterData(_idParamEyeBallX, 1.0f));
+        lookParameters.PushBack(CubismLook::LookParameterData(_idParamEyeBallY, 0.0f, 1.0f));
+
+        _look->SetParameters(lookParameters);
+
+        CubismLookUpdater* look = CSM_NEW CubismLookUpdater(*_look, *_dragManager);
+        _updateScheduler.AddUpdatableList(look);
+    }
+
+    _updateScheduler.SortUpdatableList();
+
     /* Layout */
     csmMap<csmString, csmFloat32> layout;
     _modelSetting->GetLayoutMap(layout);
@@ -318,80 +355,20 @@ void Model::Update() {
     const csmFloat32 deltaTimeSeconds = ToolFunctions::GetDeltaTime();
     _userTimeSeconds += deltaTimeSeconds;
 
-    _dragManager->Update(deltaTimeSeconds);
-    _dragX = _dragManager->GetX();
-    _dragY = _dragManager->GetY();
-
-    /* Parameter update by motion or not. */
-    csmBool motionUpdated = false;
-
-    /* --------------- */
+    _motionUpdated = false;
     _model->LoadParameters(); /* Load last saved state. */
     if (_motionManager->IsFinished()) {
         /* If there is no motion playback, playback is performed at random 
          * from among the standby motions. */
         StartRandomMotion(MotionGroupIdle, PriorityIdle);
     } else {
-        motionUpdated = _motionManager->UpdateMotion(_model, deltaTimeSeconds); // モーションを更新
+        _motionUpdated = _motionManager->UpdateMotion(_model, deltaTimeSeconds); // モーションを更新
     }
     _model->SaveParameters(); /* Save the state of the model. */
     /* --------------- */
 
-    /* Blink */
-    if (!motionUpdated) {
-        if (_eyeBlink != NULL) {
-            /* When the main motion is not updated. */
-            _eyeBlink->UpdateParameters(_model, deltaTimeSeconds); /* blinking */
-        }
-    }
-
-    if (_expressionManager != NULL) {
-        _expressionManager->UpdateMotion(_model, deltaTimeSeconds); /* Parameter update by facial expression (relative change) */
-    }
-
-    /* Changes by dragging */
-    /* Adjustment of face direction by dragging */
-    _model->AddParameterValue(_idParamAngleX, _dragX * 30); /* Add a value of -30 to 30. */
-    _model->AddParameterValue(_idParamAngleY, _dragY * 30);
-    _model->AddParameterValue(_idParamAngleZ, _dragX * _dragY * -30);
-
-    /* Adjusting body orientation by dragging. */
-    _model->AddParameterValue(_idParamBodyAngleX, _dragX * 10); /* Add a value of -10 to 10. */
-
-    /* Drag to adjust eye orientation. */
-    _model->AddParameterValue(_idParamEyeBallX, _dragX); /* Add a value of -1 to 1. */
-    _model->AddParameterValue(_idParamEyeBallY, _dragY);
-
-    /* Breath */
-    if (_breath != NULL) {
-        _breath->UpdateParameters(_model, deltaTimeSeconds);
-    }
-
-    /* Physics Settings */
-    if (_physics != NULL) {
-        _physics->Evaluate(_model, deltaTimeSeconds);
-    }
-
-    /* Lip Sync Settings */
-    if (_lipSync) {
-        /* For real-time lip-sync, obtain the volume 
-         * from the system and enter a value in the range of 0 to 1. */
-        csmFloat32 value = 0.0f;
-
-        /* Status update/RMS value acquisition. */
-        _wavFileHandler.Update(deltaTimeSeconds);
-        value = _wavFileHandler.GetRms();
-
-        for (csmUint32 i = 0; i < _lipSyncIds.GetSize(); ++i) {
-            _model->AddParameterValue(_lipSyncIds[i], value, LIP_SYNC_RMS_WEIGHT);
-        }
-    }
-
-    /* Pose settings */
-    if (_pose != NULL) {
-        _pose->UpdateParameters(_model, deltaTimeSeconds);
-    }
-
+    _opacity = _model->GetModelOpacity();
+    _updateScheduler.OnLateUpdate(_model, deltaTimeSeconds);
     _model->Update();
 
 }
@@ -519,7 +496,7 @@ void Model::SetExpression(const csmChar* expressionID) {
     );
 
     if (motion != NULL) {
-        _expressionManager->StartMotionPriority(motion, false, PriorityForce);
+        _expressionManager->StartMotion(motion, false);
     }
     else {
         stdLogger.Warning(
@@ -550,7 +527,8 @@ void Model::SetRandomExpression() {
 void Model::ReloadRenderer() {
     DeleteRenderer();
 
-    CreateRenderer();
+    auto *window = CoreManager::GetInstance()->GetWindow();
+    CreateRenderer(window->width(), window->height());
 
     SetupTextures();
 }
@@ -583,8 +561,4 @@ void Model::SetupTextures() {
 
 void Model::MotionEventFired(const csmString& eventValue) {
     CubismLogInfo("%s is fired on Model!!", eventValue.GetRawString());
-}
-
-Csm::Rendering::CubismOffscreenSurface_OpenGLES2& Model::GetRenderBuffer() {
-    return _renderBuffer;
 }

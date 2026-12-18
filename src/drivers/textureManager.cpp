@@ -80,6 +80,7 @@ TextureManager::TextureInfo* TextureManager::CreateTextureFromPngFile(std::strin
 
 void TextureManager::ReleaseTextures() {
     for (Csm::csmUint32 i = 0; i < _textures.GetSize(); i++) {
+        APP_CALL_GLFUNC glDeleteTextures(1, &_textures[i]->id);
         delete _textures[i];
     }
 
