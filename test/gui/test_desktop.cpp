@@ -35,7 +35,6 @@ int main(int argc, char** argv) {
     if (qEnvironmentVariableIsEmpty("DISPLAY") && qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY")) return 77;
 #endif
     QApplication app(argc, argv);
-    CHECK(argc == 2);
     namespace fs = std::filesystem;
     const auto original = fs::current_path();
     QTemporaryDir temp;
@@ -58,7 +57,7 @@ int main(int argc, char** argv) {
     QTcpServer server;
     CHECK(server.listen(QHostAddress::LocalHost));
     ModuleConfig settings;
-    settings.llm.base_url = "http://127.0.0.1:" + std::to_string(server.serverPort());
+    settings.llm.endpoint = "http://127.0.0.1:" + std::to_string(server.serverPort()) + "/v1/chat/completions";
     SessionAdapter adapter(settings);
     {
         ChatBox chat(adapter, nullptr);
@@ -87,7 +86,7 @@ int main(int argc, char** argv) {
         CHECK(!widget.switchModel("Hiyori", [] { return false; }));
         CHECK(rendered(widget));
         QTest::mouseClick(&widget, Qt::LeftButton);
-        CHECK(widget.startLipSync(argv[1]));
+        widget.setLipSync(0.3f);
         widget.resize(480, 340);
         QTest::qWait(120);
         CHECK(widget.switchModel("Hiyori"));

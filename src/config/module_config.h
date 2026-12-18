@@ -2,33 +2,34 @@
 #include <map>
 #include <string>
 #include <vector>
-#include "utils/consts.h"
 
-struct LLMConfig {
-    std::string model = "gpt-4o";
-    std::string system_prompt = "you are a helpful assistant";
-    std::string api_key;
-    std::string base_url = LLM_BASE_URL_DEFAULT;
-    bool stream = false;
-    bool enable_thinking = false;
+struct Endpoint {
+    std::string endpoint, model, credentialEnv, api_key;
+    int timeoutMs = 30000;
+    explicit operator bool() const { return !endpoint.empty(); }
 };
-
+struct LLMConfig : Endpoint {
+    std::string system_prompt;
+    bool stream = true, enable_thinking = false, images = false;
+};
+struct SpeechConfig : Endpoint {
+    std::string mode, voice, language;
+    bool automatic = false;
+};
 struct ServerConfig {
     std::string command;
     std::vector<std::string> args;
     std::map<std::string, std::string> env;
     std::vector<std::string> exclude_tools;
 };
-
 struct ModuleConfig {
-    std::string model;
-    std::string language = "auto";
-    TTS::tts_params_t tts;
     LLMConfig llm;
+    SpeechConfig stt, tts;
     bool enableMcp = false;
-    std::string host = MCP_SERVER_LISTEN_DEFAULT;
-    int port = MCP_SERVER_PORT_DEFAULT;
+    std::string host = "127.0.0.1";
+    int port = 8889;
     std::map<std::string, ServerConfig> servers;
-
-    bool load(const std::string& file);
+    // Parse an immutable candidate. Only the host resolves credentials at session creation.
+    static ModuleConfig parse(const std::string& json);
+    std::vector<std::string> resolveCredentials();
 };

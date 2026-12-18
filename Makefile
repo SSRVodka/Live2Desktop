@@ -4,18 +4,17 @@ ifeq ($(OS),Windows_NT)
 	CP = copy
 	BUILD_DIR_WIN = $(subst /,\,$(BUILD_DIR))
 	CONFIG_DIR = $(BUILD_DIR_WIN)\bin\config
-	CONFIG_SRC = config\*
+	CONFIG_SRC = config\settings.json
 	CMAKE_FLAGS = -DBUILD_SHARED_LIBS=OFF
 else
 	RM = rm -rf
 	MKDIR = mkdir -p
 	CP = cp
 	CONFIG_DIR = $(BUILD_DIR)/bin/config
-	CONFIG_SRC = config/*
+	CONFIG_SRC = config/settings.json
 endif
 
 APP_NAME=Live2Desktop
-CMAKE_FLAGS += -DGGML_BLAS=ON
 # debug
 # CMAKE_FLAGS += -DDEBUG=ON
 # CMAKE_BUILD_FLAGS += --config Debug
@@ -32,7 +31,7 @@ help:
 	@echo "  build         - compile project"
 	@echo "  clean         - clean output files"
 	@echo "  help          - print this message"
-	@echo "  update-config - update modified config/*"
+	@echo "  update-config - update modified config/settings.json"
 
 build:
 	@cmake -B $(BUILD_DIR) $(CMAKE_FLAGS)
@@ -65,14 +64,7 @@ else
 	$(CP) misc/${APP_NAME}.desktop $(PACK_DIR)/usr/share/applications/
 	$(CP) misc/icons/${APP_NAME}.ico $(PACK_DIR)/usr/share/icons/hicolor/128x128/apps/
 	$(CP) misc/icons/${APP_NAME}.png $(PACK_DIR)
-	$(CP) $(BUILD_DIR)/bin/${APP_NAME} $(PACK_DIR)/usr/bin/
-	$(CP) -r $(BUILD_DIR)/bin/config $(PACK_DIR)/usr/bin/
-	if [ -d $(BUILD_DIR)/bin/models ]; then $(CP) -r $(BUILD_DIR)/bin/models $(PACK_DIR)/usr/bin/; fi
-	$(CP) -r $(BUILD_DIR)/bin/Resources $(BUILD_DIR)/bin/FrameworkShaders $(BUILD_DIR)/bin/ProjectShaders $(PACK_DIR)/usr/bin/
-	$(CP) -a $(BUILD_DIR)/lib/*.so* $(PACK_DIR)/usr/lib/
-	patchelf --set-rpath '$$ORIGIN/../lib' $(PACK_DIR)/usr/bin/$(APP_NAME)
-	# patching rpath of dynamic libraries
-	find $(PACK_DIR)/usr/lib/ -name "*.so*" | xargs -i patchelf --set-rpath '$$ORIGIN' {}
+	cmake --install $(BUILD_DIR) --component Desktop --prefix $(PACK_DIR)/usr
 	# deploy with linuxdeployqt
 	# linuxdeployqt $(PACK_DIR)/usr/share/applications/Live2Desktop.desktop -extra-plugins=iconengines,platformthemes/libqgtk3.so -appimage
 endif

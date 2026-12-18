@@ -45,13 +45,11 @@ AvatarCapabilities AnimeWidget::capabilities() const {
     return engine ? engine->capabilities() : AvatarCapabilities{};
 }
 
-bool AnimeWidget::startLipSync(const std::string& path) { return speech.Start(path); }
+
 
 void AnimeWidget::paintGL() {
     const float elapsed = clock.restart() / 1000.f;
-    std::optional<float> amplitude;
-    if (speech.Update(elapsed)) amplitude = speech.GetRms();
-    engine->draw(qMin(elapsed, 0.1f), amplitude);
+    engine->draw(qMin(elapsed, 0.1f), speech);
 }
 
 void AnimeWidget::resizeGL(int w, int h) {

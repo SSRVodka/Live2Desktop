@@ -25,6 +25,10 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 include(CTest)
+option(CORE_ONLY "Build the application logic without desktop dependencies" OFF)
+if(NOT CORE_ONLY)
+  option(BUILD_SHARED_LIBS "Build shared libraries" ON)
+endif()
 add_subdirectory(libraries/interaction)
 add_library(application_core STATIC src/drivers/wavFileHandler.cpp)
 target_link_libraries(application_core PUBLIC interaction)
@@ -38,7 +42,6 @@ if(BUILD_TESTING)
   target_link_libraries(test_wavfilehandler PRIVATE application_core)
   add_test(NAME wav COMMAND test_wavfilehandler "${PROJECT_SOURCE_DIR}/test/data/test_format.wav")
 endif()
-option(CORE_ONLY "Build the application logic without desktop dependencies" OFF)
 if(CORE_ONLY)
   return()
 endif()
@@ -78,7 +81,7 @@ message(STATUS "Target build type: ${CMAKE_BUILD_TYPE}")
 
 # Use shared libraries or static libraries
 # default: shared
-option(BUILD_SHARED_LIBS "Live2Desktop Project Build Type" ON)
+
 
 if(BUILD_SHARED_LIBS)
   message(STATUS "Target libraries type: shared")
@@ -97,36 +100,10 @@ if(FRAMEWORK_USE_GLAD_GLLOADER)
 endif()
 
 # Find Qt libraries
-find_package(Qt5 COMPONENTS Core Gui Widgets Concurrent REQUIRED)
-
-# Define Qt5 Process Functions for UIC (specific output headers)
-# Output[output_form_headers]: Headers file list
-# Input[form_src]: Form source list
-# Input[output_dir]: Compiled output directory
-function(QT5_WRAP_UI_SPEC output_form_headers form_src output_dir)
-  QT5_WRAP_UI(COMPILED_FORMS ${form_src})
-  # Override the output directory for the generated files
-  foreach(GENERATED_FORM ${COMPILED_FORMS})
-    # Get the file name of the generated header
-    get_filename_component(FORM_FILENAME ${GENERATED_FORM} NAME)
-    # Create the target path in the custom directory
-    set(FORM_NEW_PATH ${output_dir}/${FORM_FILENAME})
-    # Add a custom command to move the generated file to the custom directory
-    add_custom_command(
-        OUTPUT ${FORM_NEW_PATH}
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${GENERATED_FORM} ${FORM_NEW_PATH}
-        DEPENDS ${GENERATED_FORM}
-        COMMENT "Moving ${GENERATED_FORM} to ${FORM_NEW_PATH}"
-    )
-    # Add the new path to the list of final generated headers
-    list(APPEND FINAL_UICd_FORMS ${FORM_NEW_PATH})
-  endforeach()
-
-  # > CMake 3.25
-  # return(PROPAGATE ${output_form_headers})
-  set(${output_form_headers} ${FINAL_UICd_FORMS} PARENT_SCOPE)
-endfunction(QT5_WRAP_UI_SPEC)
-
+find_package(Qt5 5.15 COMPONENTS Core Gui Widgets Concurrent Network Multimedia REQUIRED)
+if(NOT INTERACTION_AUDIO)
+  message(FATAL_ERROR "The desktop needs INTERACTION_AUDIO. Use CORE_ONLY for a text-only build.")
+endif()
 
 # Make executable app.
 add_executable(${APP_NAME} src/main.cpp icon.rc)
@@ -138,14 +115,6 @@ add_library(desktop STATIC)
 add_subdirectory(${PROJECT_SOURCE_DIR}/src/utils)
 add_subdirectory(${PROJECT_SOURCE_DIR}/src/modules/audio)
 add_subdirectory(${PROJECT_SOURCE_DIR}/src/modules/hotkey)
-# dependencies for module[stt]
-# USE_QT is an option (default OFF) in sv.cpp
-set(USE_QT ON CACHE BOOL "Enable Qt support in thirdParty/sv.cpp")
-add_subdirectory(${PROJECT_SOURCE_DIR}/thirdParty/sv.cpp)
-add_subdirectory(${PROJECT_SOURCE_DIR}/src/modules/stt)
-
-add_subdirectory(${PROJECT_SOURCE_DIR}/src/modules/tts)
-
 add_subdirectory(${PROJECT_SOURCE_DIR}/src/modules/chat)
 
 # MCP library (libname: mcp)
@@ -174,6 +143,7 @@ set(MOC_HEADERS
 )
 
 set(MAIN_SRC
+  src/config/settings.cpp
   src/modules/chat/mcpRuntime.cpp
   src/modules/sessionAdapter.cpp
 
@@ -203,22 +173,21 @@ set(MAIN_HEADERS
   src/gui/popup.h
 )
 
-QT5_WRAP_CPP(MOCd_HEADERS ${MOC_HEADERS})
-set(GENERATED_UI_FILES_DIR ${CMAKE_BINARY_DIR}/uic)
-# set UICd_FORMS
-QT5_WRAP_UI_SPEC(UICd_FORMS "${FORM_SRC}" ${GENERATED_UI_FILES_DIR})
-QT5_ADD_RESOURCES(RCCd_SRC ${QCC_QRC})
-
-# Include the intermediate headers.
-target_include_directories(desktop PUBLIC ${GENERATED_UI_FILES_DIR})
+set_target_properties(desktop PROPERTIES AUTOMOC ON AUTOUIC ON
+    AUTOUIC_SEARCH_PATHS "${PROJECT_SOURCE_DIR}/ui")
+set_property(TARGET ${APP_NAME} PROPERTY AUTORCC ON)
 target_include_directories(desktop PUBLIC ${PROJECT_SOURCE_DIR}/src)
+if(CMAKE_CONFIGURATION_TYPES)
+  target_include_directories(desktop PUBLIC "${CMAKE_CURRENT_BINARY_DIR}/desktop_autogen/include_$<CONFIG>")
+else()
+  target_include_directories(desktop PUBLIC "${CMAKE_CURRENT_BINARY_DIR}/desktop_autogen/include")
+endif()
 
-target_sources(${APP_NAME} PRIVATE ${RCCd_SRC})
+target_sources(${APP_NAME} PRIVATE ${QCC_QRC})
 target_sources(desktop
   PRIVATE
     ${MAIN_SRC}
-    ${MOCd_HEADERS}
-    ${UICd_FORMS}
+    ${FORM_SRC}
     ${MOC_HEADERS}
     ${MAIN_HEADERS}
 )
@@ -231,6 +200,7 @@ target_link_libraries(desktop PUBLIC
   Qt5::Gui
   Qt5::Widgets
   Qt5::Concurrent
+  Qt5::Network
 )
 
 # Link Modules
@@ -248,7 +218,7 @@ add_custom_command(
   TARGET ${APP_NAME}
   POST_BUILD
   COMMAND ${CMAKE_COMMAND} "-Ddestination=$<TARGET_FILE_DIR:${APP_NAME}>"
-      "-Dtemplate=${PROJECT_SOURCE_DIR}/config/module_config.json" "-Dresources=${RES_PATH}"
+      "-Dtemplate=${PROJECT_SOURCE_DIR}/config/settings.json" "-Dresources=${RES_PATH}"
       -P "${PROJECT_SOURCE_DIR}/cmake/stage.cmake"
   COMMAND ${CMAKE_COMMAND} -E copy_directory ${PROJECT_SHADER_PATH} $<TARGET_FILE_DIR:${APP_NAME}>/ProjectShaders
   COMMAND ${CMAKE_COMMAND} -E copy_directory ${FRAMEWORK_SHADER_PATH} $<TARGET_FILE_DIR:${APP_NAME}>/FrameworkShaders
@@ -271,4 +241,19 @@ target_link_libraries(desktop PUBLIC settings Framework)
 
 if(BUILD_TESTING)
   add_subdirectory(test)
+endif()
+
+# Only install current targets and source defaults. A reused build may hold stale binaries.
+install(TARGETS Live2Desktop RUNTIME DESTINATION bin COMPONENT Desktop)
+install(DIRECTORY "${RES_PATH}/" DESTINATION bin/Resources COMPONENT Desktop)
+install(DIRECTORY "${FRAMEWORK_SHADER_PATH}/" DESTINATION bin/FrameworkShaders COMPONENT Desktop)
+install(DIRECTORY "${PROJECT_SHADER_PATH}/" DESTINATION bin/ProjectShaders COMPONENT Desktop)
+install(FILES config/settings.json DESTINATION bin/config COMPONENT Desktop)
+if(UNIX AND BUILD_SHARED_LIBS)
+  set_target_properties(Live2Desktop PROPERTIES INSTALL_RPATH "$ORIGIN/../lib")
+  foreach(dep IN ITEMS utils modulehotkey mcp interaction)
+    set_target_properties(${dep} PROPERTIES INSTALL_RPATH "$ORIGIN")
+    install(TARGETS ${dep} LIBRARY DESTINATION lib COMPONENT Desktop)
+  endforeach()
+  install(FILES "$<TARGET_FILE:Live2DCubismCore>" DESTINATION lib COMPONENT Desktop)
 endif()

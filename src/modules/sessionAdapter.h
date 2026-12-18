@@ -5,6 +5,7 @@
 #include <memory>
 #include <atomic>
 #include <QThreadPool>
+#include <QThread>
 
 namespace Chat {
 class Client;
@@ -13,7 +14,9 @@ class McpRuntime;
 class AudioHandler;
 
 // Qt owns I/O. All state transitions happen on the GUI thread in interaction::Session.
-class SessionAdapter final : public QObject, private interaction::SessionServices, private interaction::IAgentBackend {
+class SessionAdapter final : public QObject,
+                             private interaction::SessionServices,
+                             private interaction::IAgentBackend {
     Q_OBJECT
   public:
     explicit SessionAdapter(const ModuleConfig& settings);
@@ -22,7 +25,7 @@ class SessionAdapter final : public QObject, private interaction::SessionService
     bool toolsReady() const { return mcpReady; }
   signals:
     void stateChanged();
-    void playbackStarted(QString path);
+    void playbackAmplitude(float value);
     void playbackStopped();
 
   private:
@@ -37,7 +40,13 @@ class SessionAdapter final : public QObject, private interaction::SessionService
 
     std::unique_ptr<McpRuntime> mcp;
     std::unique_ptr<Chat::Client> chat;
-    std::unique_ptr<AudioHandler> audio;
+    interaction::Capabilities capabilities() const override { return caps; }
+    void finishSpeech(interaction::Operation) override;
+    void stopCapture() override;
+    QThread audioThread;
+    AudioHandler* audio = nullptr;
+    interaction::Capabilities caps;
+    interaction::Operation sounding = 0;
     std::atomic<interaction::Operation> activeBatch{0};
     QThreadPool workers;
     bool mcpReady;

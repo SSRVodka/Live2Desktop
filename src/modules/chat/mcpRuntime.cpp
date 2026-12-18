@@ -1,5 +1,6 @@
 #include "modules/chat/mcpRuntime.h"
 #include <algorithm>
+#include "utils/consts.h"
 #include <QTcpSocket>
 
 McpRuntime::~McpRuntime() {

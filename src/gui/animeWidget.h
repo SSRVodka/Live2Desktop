@@ -3,7 +3,7 @@
 #include <QOpenGLWidget>
 #include <memory>
 #include "core/avatar.h"
-#include "drivers/wavFileHandler.h"
+
 
 class AnimeWidget : public QOpenGLWidget {
     Q_OBJECT
@@ -12,7 +12,7 @@ class AnimeWidget : public QOpenGLWidget {
     ~AnimeWidget() override;
     void initialModel(const std::string& name) { selected = name; }
     bool switchModel(const std::string& name, const AvatarEngine::Commit& commit = {});
-    bool startLipSync(const std::string& filePath);
+    void setLipSync(float rms) { speech=rms; }
     void stopLipSync() { speech = {}; }
     AvatarCapabilities capabilities() const;
 
@@ -29,7 +29,7 @@ class AnimeWidget : public QOpenGLWidget {
     void cleanup();
     std::string selected;
     QElapsedTimer clock;
-    WavFileHandler speech;
+    std::optional<float> speech;
     std::unique_ptr<AvatarEngine> engine;
     bool dragging = false;
 };

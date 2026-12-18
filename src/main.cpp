@@ -1,4 +1,5 @@
 #include <QApplication>
+#include "config/settings.h"
 #include <QDir>
 #include <QLockFile>
 #include <QMessageBox>
@@ -19,6 +20,7 @@ void requestStop(int) { stopping = 1; }
 int main(int argc, char** argv) {
     std::srand(std::time(nullptr));
     QApplication app(argc, argv);
+    app.setApplicationName(appName);
     QDir::setCurrent(QCoreApplication::applicationDirPath());
     QLockFile lock("app.lock");
     lock.setStaleLockTime(0);
@@ -40,11 +42,10 @@ int main(int argc, char** argv) {
         if (stopping) app.quit();
     });
     shutdown.start(250);
-    ModuleConfig settings;
-    if (!settings.load(MODULE_CONFIG_FILE_PATH))
-        QMessageBox::warning(nullptr, appName,
-                             QObject::tr("Cannot load the module settings. Using defaults."));
-    SessionAdapter adapter(settings);
+    QString warning;
+    const auto options = settings::load(warning);
+    if (!warning.isEmpty()) QMessageBox::warning(nullptr, appName, warning);
+    SessionAdapter adapter(options);
     mainWindow window(catalog, adapter);
     window.show();
     return app.exec();

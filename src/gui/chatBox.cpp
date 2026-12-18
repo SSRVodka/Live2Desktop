@@ -53,7 +53,7 @@ void ChatBox::refresh() {
     inputEdit->setEnabled(state.ready());
     sendBtn->setEnabled(state.ready() || generating);
     sendBtn->setText(generating ? tr("Cancel") : tr("Send"));
-    recordBtn->setEnabled(state.ready() || (recording && state.microphone == Input::Dialog));
+    recordBtn->setEnabled(state.capture==Capture::Idle || (recording && state.microphone == Input::Dialog));
     recordBtn->setText(recording                                ? tr("Stop")
                        : state.capture == Capture::Transcribing ? tr("Wait")
                                                                 : tr("Record"));
@@ -77,7 +77,7 @@ void ChatBox::refresh() {
         }
     }
 
-    QString status = QString::fromStdString(state.error);
+    QString status = QString::fromStdString(state.transcript.empty()?state.error:state.transcript);
     if (generating && state.generation != Generation::Tools)
         status = state.partial.empty() ? tr("Waiting for reply…") : QString::fromStdString(state.partial);
     if (status.isEmpty()) {

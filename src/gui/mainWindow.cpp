@@ -12,6 +12,7 @@
 #include "gui/animeWidget.h"
 #include "gui/configDialog.h"
 #include "gui/mainWindow.h"
+#include "config/settings.h"
 
 #include "drivers/resourceLoader.h"
 
@@ -49,8 +50,7 @@ mainWindow::mainWindow(ModelCatalog& catalog, SessionAdapter& adapter)
 
     if (!adapter.toolsReady())
         systemTray->showMessage(appName, tr("MCP initialization failed"), QSystemTrayIcon::Warning);
-    connect(&adapter, &SessionAdapter::playbackStarted, animeWidget,
-            [this](const QString& file) { animeWidget->startLipSync(file.toStdString()); });
+    connect(&adapter, &SessionAdapter::playbackAmplitude, animeWidget, &AnimeWidget::setLipSync);
     connect(&adapter, &SessionAdapter::playbackStopped, animeWidget, &AnimeWidget::stopLipSync);
     auto* hotkey = new GlobalHotKeyHandler(this);
     connect(hotkey, &GlobalHotKeyHandler::hotKeyActivate, this, [this] {
@@ -108,6 +108,7 @@ void mainWindow::setupTray() {
 
     mainMenu->addAction(geoEditAction);
     mainMenu->addAction(settingsAction);
+    mainMenu->addAction(tr("Service settings"), this, [this] { settings::edit(this); });
     mainMenu->addAction(chatAction);
     mainMenu->addMenu(switchMenu);
     mainMenu->addSeparator();

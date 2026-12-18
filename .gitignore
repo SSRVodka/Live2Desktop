@@ -18,3 +18,4 @@ pack/*
 
 .cache/
 .DS_Store
+/config/module_config.json

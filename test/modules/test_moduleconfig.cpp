@@ -3,27 +3,57 @@
 #include "drivers/resourceLoader.h"
 #include <QTemporaryDir>
 #include <iostream>
-
+#define CHECK(x)                                                                                             \
+    do {                                                                                                     \
+        if (!(x)) {                                                                                          \
+            std::cerr << __LINE__ << " " << #x << "\n";                                                      \
+            return 1;                                                                                        \
+        }                                                                                                    \
+    } while (0)
 int main() {
     QTemporaryDir dir;
     const auto file = dir.filePath("test.json").toStdString();
-    auto data = nlohmann::json::parse(R"({
-        "stt":{}, "tts":{}, "llm":{}, "mcp":{"enable":false},
-        "mcpServers":{"example":{"enabled":false}}, "unknown":17,
-        "model":["a","猫"], "systemtray":"tray.png"
-    })");
-    qputenv("LLM_API_KEY", "test-only");
-    ModuleConfig settings;
+    using Json = nlohmann::json;
+    auto catalogData = Json::parse(R"({"model":["a","猫"],"systemtray":"tray.png","unknown":17})");
     ModelCatalog catalog;
-    if (!writeJson(file, data) || !settings.load(file) || settings.llm.api_key != "test-only" ||
-        !catalog.load(file) || catalog.select("absent") || !catalog.select("猫"))
-        return 1;
-    data["userdata"]["current"] = "猫";
-    if (readJson(file) != data) return 2;
-    data["llm"]["api_key"] = "explicit";
-    if (!writeJson(file, data) || !settings.load(file) || settings.llm.api_key != "explicit") return 3;
-    if (!writeJson(file, nullptr) || settings.load(file) || settings.llm.api_key != "explicit" ||
-        catalog.select("a") || catalog.current != "猫" || !readJson(file).is_null())
-        return 4;
-    return 0;
+    CHECK(writeJson(file, catalogData) && catalog.load(file) && !catalog.select("absent") &&
+          catalog.select("猫"));
+    catalogData["userdata"]["current"] = "猫";
+    CHECK(readJson(file) == catalogData);
+    CHECK(writeJson(file, nullptr) && !catalog.select("a") && catalog.current == "猫");
+    Json j = {{"schema_version", 1}};
+    CHECK(!ModuleConfig::parse(j.dump()).llm);
+    auto rejected = [&] {
+        try {
+            ModuleConfig::parse(j.dump());
+            return false;
+        } catch (const std::invalid_argument&) {
+            return true;
+        }
+    };
+    j["schema_version"] = 2;
+    CHECK(rejected());
+    j["schema_version"] = 1;
+    j["active_agent"] = "a";
+    CHECK(rejected());
+    auto& a = j["agents"]["a"];
+    a["backend"] = "builtin";
+    a["chat"] = {
+        {"model", "chat"}, {"endpoint", "https://example.org/chat"}, {"credential_env", "L2D_TEST_TOKEN"}};
+    a["mcp"] = {{"enabled", true}, {"servers", {{"disabled", {{"enabled", false}}}}}};
+    auto config = ModuleConfig::parse(j.dump());
+    CHECK(config.enableMcp && config.servers.empty() && config.llm.api_key.empty());
+    qunsetenv("L2D_TEST_TOKEN");
+    CHECK(!config.resolveCredentials().empty() && !config.llm && !config.enableMcp);
+    qputenv("L2D_TEST_TOKEN", "private-test-key");
+    auto active = ModuleConfig::parse(j.dump());
+    CHECK(active.resolveCredentials().empty() && active.llm.api_key == "private-test-key" && !active.tts);
+    j.erase("active_agent");
+    j["speech"]["stt"] = {{"model", "test"}, {"endpoint", "http://example.org/input"}};
+    CHECK(rejected());
+    j["speech"]["stt"]["endpoint"] = "http://127.0.0.1:8081/input";
+    CHECK(ModuleConfig::parse(j.dump()).stt && active.llm && !active.stt);
+    j["speech"]["tts"] = {{"model", "test"}, {"endpoint", "https://example.org/speech"}, {"voice", "sample"}};
+    CHECK(ModuleConfig::parse(j.dump()).tts);
+    CHECK(writeJson(file, j) && readJson(file).dump().find("private-test-key") == std::string::npos);
 }

@@ -64,7 +64,8 @@ int main(int argc, char** argv) {
     });
 
     LLMConfig config;
-    config.base_url = "http://127.0.0.1:" + std::to_string(server.serverPort());
+    config.stream=false;
+    config.endpoint = "http://127.0.0.1:" + std::to_string(server.serverPort()) + "/v1/chat/completions";
     TestAdapter io;
     auto& session = io.session;
     const auto& state = session.state();

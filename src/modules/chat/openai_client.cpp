@@ -64,7 +64,8 @@ void Client::request(Operation id, const std::vector<Message>& history) {
     if (settings.stream) body["stream"] = true;
     if (!tools.empty()) body["tools"] = tools;
 
-    QNetworkRequest req(QUrl(QString::fromStdString(settings.base_url + "/v1/chat/completions")));
+    QNetworkRequest req(QUrl(QString::fromStdString(settings.endpoint)));
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);
     req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     if (settings.stream) req.setRawHeader("Accept", "text/event-stream");
     if (!settings.api_key.empty())
@@ -103,7 +104,7 @@ void Client::parse(const QByteArray& payload) {
     const auto item = choices.first().toObject()[settings.stream ? "delta" : "message"].toObject();
     auto content = item["content"].toString().toStdString();
     if (settings.stream) {
-        if (!content.empty()) session.chunk(operation, std::move(content));
+        if (!content.empty()) session.chunk(operation, std::move(content), tools.isEmpty());
     } else
         text = std::move(content);
     int position = 0;

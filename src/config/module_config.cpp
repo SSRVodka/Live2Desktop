@@ -1,53 +1,131 @@
 #include "config/module_config.h"
-#include "config/jsonFile.h"
+#include <nlohmann/json.hpp>
 #include <cstdlib>
-
-bool ModuleConfig::load(const std::string& file) {
+#include <regex>
+#include <stdexcept>
+using Json = nlohmann::json;
+namespace {
+void check(bool condition, const std::string& field) {
+    if (!condition)
+        throw std::invalid_argument("Invalid or missing " + field);
+}
+std::string required(const Json& j, const char* field) {
+    check(j.contains(field) && j[field].is_string() && !j[field].get_ref<const std::string&>().empty(),
+          field);
+    return j.at(field);
+}
+void parseEndpoint(const Json& j, Endpoint& service, bool live = false) {
+    check(!j.contains("api_key"), "credential_env (use an environment variable)");
+    service.endpoint = required(j, "endpoint");
+    service.model = required(j, "model");
+    service.credentialEnv = j.value("credential_env", "");
+    service.timeoutMs = j.value("timeout_ms", service.timeoutMs);
+    check(service.timeoutMs > 0, "timeout_ms");
+    static const std::regex url(
+        R"(^(http|https|ws|wss)://([a-zA-Z0-9._-]+|\[::1\])(:([0-9]{1,5}))?(/[^\s#]*)?$)");
+    std::smatch match;
+    check(std::regex_match(service.endpoint, match, url), "endpoint");
+    const auto scheme = match[1].str(), host = match[2].str();
+    check(live == (scheme == "ws" || scheme == "wss"), "endpoint protocol");
+    check(scheme == "https" || scheme == "wss" || host == "localhost" || host == "127.0.0.1" ||
+              host == "[::1]",
+          "endpoint security");
+    if (match[4].matched) {
+        int port = std::stoi(match[4]);
+        check(port > 0 && port <= 65535, "endpoint port");
+    }
+}
+} // namespace
+ModuleConfig ModuleConfig::parse(const std::string& text) {
+    ModuleConfig out;
+    std::string path = "settings";
     try {
-        const auto root = readJson(file);
-        ModuleConfig next;
-        const auto& stt = root.at("stt");
-        const auto& tts = root.at("tts");
-        const auto& llm = root.at("llm");
-        const std::string prefix = MODULE_STT_MODEL_LOCAL_PROTOCOL;
-        const auto path = stt.value("model", "");
-        if (!path.empty() && path.compare(0, prefix.size(), prefix) != 0) return false;
-        next.model = path.substr(std::min(prefix.size(), path.size()));
-        next.language = stt.value("language", next.language);
-        next.tts.server_url = tts.value("server_url", "");
-        next.tts.api_key = tts.value("api_key", "");
-        next.tts.model = tts.value("model", "");
-        next.tts.voice = tts.value("voice", "");
-        next.llm.model = llm.value("model", next.llm.model);
-        next.llm.system_prompt = llm.value("system_prompt", next.llm.system_prompt);
-        next.llm.base_url = llm.value("base_url", next.llm.base_url);
-        next.llm.stream = llm.value("stream", false);
-        next.llm.enable_thinking = llm.value("enable_thinking", false);
-        const char* key = std::getenv("LLM_API_KEY");
-        if (!key) key = std::getenv("OPENAI_API_KEY");
-        next.llm.api_key = llm.value("api_key", key ? key : "");
-
-        if (root.contains("mcp")) {
-            const auto& mcp = root.at("mcp");
-            next.enableMcp = mcp.value("enable", true);
-            next.host = mcp.value("listen_addr", next.host);
-            next.port = mcp.value("server_port", next.port);
-        }
-        if (next.enableMcp && (next.host.empty() || next.port < 1 || next.port > 65535)) return false;
-        if (next.enableMcp && root.contains("mcpServers")) {
-            if (!root.at("mcpServers").is_object()) return false;
-            for (const auto& [name, item] : root.at("mcpServers").items()) {
-                if (!item.value("enabled", true)) continue;
-                auto& server = next.servers[name];
-                server.command = item.at("command").get<std::string>();
-                server.args = item.value("args", server.args);
-                server.env = item.value("env", server.env);
-                server.exclude_tools = item.value("exclude_tools", server.exclude_tools);
+        auto root = Json::parse(text);
+        check(root.at("schema_version").is_number_integer() && root.at("schema_version") == 1,
+              "schema_version");
+        if (root.contains("active_agent")) {
+            path = "active_agent";
+            const auto& profile = root.at("agents").at(required(root, "active_agent"));
+            check(required(profile, "backend") == "builtin", "backend");
+            path += ".chat";
+            auto& j = profile.at("chat");
+            parseEndpoint(j, out.llm);
+            out.llm.system_prompt = j.value("system_prompt", "");
+            out.llm.stream = j.value("stream", true);
+            out.llm.images = j.value("images", false);
+            out.llm.enable_thinking = j.value("enable_thinking", false);
+            path = "active_agent.mcp";
+            if (profile.contains("mcp")) {
+                const auto& m = profile.at("mcp");
+                out.enableMcp = m.value("enabled", false);
+                if (out.enableMcp) {
+                    out.host = m.value("listen_addr", out.host);
+                    out.port = m.value("port", out.port);
+                    check(!out.host.empty() && out.port > 0 && out.port <= 65535, "listener");
+                    const auto servers = m.value("servers", Json::object());
+                    check(servers.is_object(), "servers");
+                    for (const auto& [name, server] : servers.items()) {
+                        if (!server.value("enabled", true))
+                            continue;
+                        auto& s = out.servers[name];
+                        s.command = required(server, "command");
+                        s.args = server.value("args", s.args);
+                        s.env = server.value("env", s.env);
+                        s.exclude_tools = server.value("exclude_tools", s.exclude_tools);
+                    }
+                }
             }
         }
-        *this = std::move(next);
-        return true;
-    } catch (const std::exception&) {
-        return false;
+        path = "speech";
+        if (root.contains("speech")) {
+            const auto& speech = root.at("speech");
+            check(speech.is_object(), "speech");
+            if (speech.contains("stt")) {
+                path = "speech.stt";
+                auto& stt = out.stt;
+                auto& j = speech.at("stt");
+                stt.mode = j.value("mode", "recording");
+                stt.language = j.value("language", "");
+                stt.automatic = j.value("server_vad", false);
+                bool live = stt.mode == "realtime";
+                check(live || stt.mode == "recording" || stt.mode == "sse", "mode");
+                check(live || !stt.automatic, "server_vad");
+                parseEndpoint(j, stt, live);
+            }
+            if (speech.contains("tts")) {
+                path = "speech.tts";
+                auto& j = speech.at("tts");
+                auto& tts = out.tts;
+                tts.mode = j.value("mode", "wav");
+                check(tts.mode == "wav" || tts.mode == "pcm" || tts.mode == "stream_wav", "mode");
+                tts.voice = required(j, "voice");
+                parseEndpoint(j, tts);
+            }
+        }
+    } catch (const Json::exception&) {
+        throw std::invalid_argument("Malformed " + path);
+    } catch (const std::invalid_argument& e) {
+        throw std::invalid_argument(path + " - " + e.what());
     }
+    return out;
+}
+std::vector<std::string> ModuleConfig::resolveCredentials() {
+    std::vector<std::string> errors;
+    auto resolve = [&](Endpoint& endpoint, const char* name) {
+        if (endpoint.credentialEnv.empty())
+            return;
+        const char* value = std::getenv(endpoint.credentialEnv.c_str());
+        if (value && *value)
+            endpoint.api_key = value;
+        else {
+            errors.push_back(std::string(name) + " credential unavailable");
+            endpoint.endpoint.clear();
+        }
+    };
+    resolve(llm, "Chat");
+    resolve(stt, "STT");
+    resolve(tts, "TTS");
+    if (!llm)
+        enableMcp = false;
+    return errors;
 }
