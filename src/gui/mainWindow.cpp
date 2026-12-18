@@ -58,8 +58,13 @@ mainWindow::mainWindow(ModelCatalog& catalog, SessionAdapter& adapter)
     if (!adapter.captureEnabled())
         return;
     const auto key = Shortcuts::load().record;
-    if (GlobalHotKeyHandler::available())
+    if (GlobalHotKeyHandler::available()) {
         hotkey = new GlobalHotKeyHandler(this);
+        connect(hotkey, &GlobalHotKeyHandler::registrationFailed, this, [this] {
+            systemTray->showMessage(appName, tr("Recording shortcut unavailable. Use Record in Chat or retry in Keyboard shortcuts."),
+                                    QSystemTrayIcon::Warning);
+        });
+    }
     if (!key.isEmpty() && (!hotkey || !hotkey->bind(key)))
         systemTray->showMessage(appName, tr("Global shortcut %1 unavailable. Use Record in Chat.").arg(key.toString()),
                                 QSystemTrayIcon::Warning);

@@ -9,13 +9,19 @@ class GlobalHotKeyHandler final : public QObject {
     explicit GlobalHotKeyHandler(QObject* parent = nullptr);
     ~GlobalHotKeyHandler() override;
     static bool available();
+    static bool usesPortal();
+    bool portalActive() const;
     static bool supported(const QKeySequence& sequence);
     bool bind(const QKeySequence& sequence);
 
   signals:
     void hotKeyActivate();
+    void registrationFailed();
 
   private:
     struct Binding;
     std::unique_ptr<Binding> binding;
+#ifdef Q_OS_LINUX
+    std::unique_ptr<class PortalShortcut> portal;
+#endif
 };

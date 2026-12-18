@@ -76,14 +76,21 @@ bool Shortcuts::edit(QWidget* parent, GlobalHotKeyHandler* recorder) {
     };
     auto* create = field(QObject::tr("New conversation"));
     auto* image = field(QObject::tr("Attach image"));
-    auto* microphone = field(QObject::tr("Record globally"));
+    const bool portal = GlobalHotKeyHandler::usesPortal();
+    auto* microphone = field(portal ? QObject::tr("Preferred recording shortcut") : QObject::tr("Record globally"));
     auto* send = new QComboBox;
     send->addItems({"Enter", "Ctrl+Enter"});
     form.addRow(QObject::tr("Send message"), send);
+    if (portal) {
+        auto* info = new QLabel(QObject::tr("Your desktop assigns the final shortcut. On Hyprland, bind "
+                                            "Live2Desktop:toggle-recording in your compositor configuration."));
+        info->setWordWrap(true);
+        form.addRow(info);
+    }
     if (!recorder)
         form.addRow(new QLabel(GlobalHotKeyHandler::available()
                                    ? QObject::tr("Enable hearing to use global recording.")
-                                   : QObject::tr("Global recording needs an interactive Windows or X11 session.")));
+                                   : QObject::tr("Global recording is unavailable in this session.")));
     auto* error = new QLabel;
     error->setWordWrap(true);
     form.addRow(error);
@@ -99,7 +106,7 @@ bool Shortcuts::edit(QWidget* parent, GlobalHotKeyHandler* recorder) {
     };
     const auto initial = load();
     populate(initial);
-    if (recorder)
+    if (recorder && !portal)
         recorder->bind({}); // Allow the editor to capture the current global shortcut.
     QObject::connect(buttons.button(QDialogButtonBox::RestoreDefaults), &QPushButton::clicked,
                      &dialog, [&] { populate({}); });
@@ -110,21 +117,23 @@ bool Shortcuts::edit(QWidget* parent, GlobalHotKeyHandler* recorder) {
         error->setText(validationError(next));
         if (!error->text().isEmpty())
             return;
-        if (recorder && !recorder->bind(next.record)) {
+        if (recorder && !portal && !recorder->bind(next.record)) {
             error->setText(QObject::tr("Recording shortcut unavailable. Choose another or clear it."));
             return;
         }
         if (!save(next)) {
-            if (recorder)
+            if (recorder && !portal)
                 recorder->bind({});
             error->setText(QObject::tr("Could not save shortcuts to %1.").arg(path()));
             return;
         }
+        if (recorder && portal && (next.record != initial.record || !recorder->portalActive()))
+            recorder->bind(next.record);
         dialog.accept();
     });
     if (dialog.exec() == QDialog::Accepted)
         return true;
-    if (recorder && !recorder->bind(initial.record))
+    if (recorder && !portal && !recorder->bind(initial.record))
         QMessageBox::warning(parent, dialog.windowTitle(), QObject::tr("Recording shortcut unavailable."));
     return false;
 }

@@ -8,7 +8,7 @@ Talk to a Live2D desktop character by text or voice. Switch characters while a c
 
 ## Run the desktop app
 
-Install Git, CMake 3.16+, a C++17 compiler, SQLite 3, libcurl and libyaml development files, and Qt 5.15 with Multimedia. Add Qt 5 WebSockets for live transcription. Linux needs X11 and OpenGL development files. On Windows, use MSVC and add `-DBUILD_SHARED_LIBS=OFF` to the configure command.
+Install Git, CMake 3.16+, a C++17 compiler, SQLite 3, libcurl and libyaml development files, and Qt 5.15 with Multimedia. Add Qt 5 WebSockets for live transcription. Linux needs Qt 5 D-Bus, X11 and OpenGL development files. On Windows, use MSVC and add `-DBUILD_SHARED_LIBS=OFF` to the configure command.
 
 ```sh
 git clone --recurse-submodules https://github.com/SSRVodka/Live2Desktop.git
@@ -27,7 +27,7 @@ Use **Load template** for a full example. **Service settings** shows your [perso
 
 [Shell and screenshot tools](docs/dev/configuration.md#skills-and-tools) are off by default. Once enabled and available, the model can call them directly. Commands use Bash on Linux and Windows PowerShell on Windows. On Wayland, install GIO, PipeWire and libpng development files before building. When screenshots are enabled, choose a monitor once at startup. X11 uses ImageMagick’s `import`. Windows uses built-in capture.
 
-Open **Keyboard shortcuts** in the tray to change the keys for new chats, images and recording, or switch from Enter to Ctrl+Enter to send. Shift+Enter adds a line. With hearing enabled, Ctrl+Shift+R toggles recording globally on Windows and X11. On Wayland, use **Record** in Chat.
+Open **Keyboard shortcuts** in the tray to change the keys for new chats, images and recording, or switch from Enter to Ctrl+Enter to send. Shift+Enter adds a line. With hearing enabled, the default recording shortcut is Ctrl+Shift+R. On Wayland, your desktop assigns the final shortcut through the portal. [Set up the Hyprland binding](docs/dev/hyprland.md#global-recording-shortcut).
 
 Open **Chat options → Appearance** to switch between Dark and Light. To create a custom theme, export one, change its name and colors in the JSON file, then import it. [Theme fields](docs/dev/configuration.md#appearance)
 

@@ -17,13 +17,13 @@ int main(int argc, char** argv) {
     GlobalHotKeyHandler recorder;
     const QKeySequence chord(Qt::CTRL | Qt::ALT | Qt::SHIFT | Qt::Key_9);
     CHECK(!recorder.bind(Qt::Key_R));
-    if (GlobalHotKeyHandler::available()) {
+    if (!GlobalHotKeyHandler::available()) {
+        CHECK(!recorder.bind(chord));
+    } else if (!GlobalHotKeyHandler::usesPortal()) {
         GlobalHotKeyHandler other;
         CHECK(recorder.bind(chord));
         CHECK(!other.bind(chord));
         CHECK(recorder.bind({}) && other.bind(chord));
-    } else {
-        CHECK(!recorder.bind(chord));
     }
 
     const auto defaults = Shortcuts::load();

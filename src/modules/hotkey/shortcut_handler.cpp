@@ -2,6 +2,7 @@
 #include <QGuiApplication>
 
 #ifdef Q_OS_LINUX
+#include "portal_shortcut.h"
 #include <QSocketNotifier>
 #include <X11/XKBlib.h>
 #include <X11/keysym.h>
@@ -101,10 +102,27 @@ struct GlobalHotKeyHandler::Binding : QAbstractNativeEventFilter {
 GlobalHotKeyHandler::GlobalHotKeyHandler(QObject* parent) : QObject(parent) {}
 GlobalHotKeyHandler::~GlobalHotKeyHandler() = default;
 
+bool GlobalHotKeyHandler::usesPortal() {
+#ifdef Q_OS_LINUX
+    const auto platform = QGuiApplication::platformName();
+    return platform.startsWith("wayland") || (platform == "xcb" &&
+           (qgetenv("XDG_SESSION_TYPE") == "wayland" || !qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY")));
+#else
+    return false;
+#endif
+}
+
+bool GlobalHotKeyHandler::portalActive() const {
+#ifdef Q_OS_LINUX
+    return portal && portal->active();
+#else
+    return false;
+#endif
+}
+
 bool GlobalHotKeyHandler::available() {
 #ifdef Q_OS_LINUX
-    return QGuiApplication::platformName() == "xcb" && qgetenv("XDG_SESSION_TYPE") != "wayland" &&
-           qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY");
+    return usesPortal() ? QDBusConnection::sessionBus().isConnected() : QGuiApplication::platformName() == "xcb";
 #elif defined(Q_OS_WIN)
     USEROBJECTFLAGS flags{};
     return GetUserObjectInformationW(GetProcessWindowStation(), UOI_FLAGS, &flags, sizeof(flags), nullptr) &&
@@ -125,10 +143,21 @@ bool GlobalHotKeyHandler::supported(const QKeySequence& sequence) {
 
 bool GlobalHotKeyHandler::bind(const QKeySequence& sequence) {
     binding.reset();
+#ifdef Q_OS_LINUX
+    portal.reset();
+#endif
     if (sequence.isEmpty())
         return true;
     if (!available() || !supported(sequence))
         return false;
+#ifdef Q_OS_LINUX
+    if (usesPortal()) {
+        portal = std::make_unique<PortalShortcut>(sequence);
+        connect(portal.get(), &PortalShortcut::activated, this, &GlobalHotKeyHandler::hotKeyActivate);
+        connect(portal.get(), &PortalShortcut::failed, this, &GlobalHotKeyHandler::registrationFailed);
+        return true;
+    }
+#endif
     auto next = std::make_unique<Binding>();
     if (!next->start(sequence[0] & ~Qt::KeyboardModifierMask, sequence[0] & Qt::KeyboardModifierMask, this))
         return false;

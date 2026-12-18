@@ -1,4 +1,18 @@
-# Window placement on Hyprland
+# Live2Desktop on Hyprland
+
+## Global recording shortcut
+
+Enable hearing in **Service settings** and restart Live2Desktop. With `xdg-desktop-portal-hyprland` running, add this [global binding](https://wiki.hypr.land/configuring/core/binds/globals/) to your Hyprland Lua configuration.
+
+```lua
+hl.bind("CTRL + SHIFT + R", hl.dsp.global("Live2Desktop:toggle-recording"))
+```
+
+Change the key combination in Hyprland to remap it. Clear the recording shortcut in **Keyboard shortcuts** to stop listening. Live2Desktop never edits compositor settings.
+
+The [desktop shortcut handler](../../src/modules/hotkey/portal_shortcut.cpp) registers a named action over Qt D-Bus for both native Wayland and XWayland. Only the matching portal session and action can toggle recording. The installed desktop entry identifies the app to the portal. When running without an installed entry, Live2Desktop creates a temporary hidden entry in the user applications directory and removes it when the shortcut session ends.
+
+## Window placement
 
 The [desktop placement adapter](../../src/utils/platformWindowManager.cpp) saves the avatar rectangle independently of the [agent configuration](configuration.md). On Hyprland it uses native Unix sockets without launching a subprocess or installing a compositor extension.
 

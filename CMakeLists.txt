@@ -105,6 +105,9 @@ endif()
 
 # Find Qt libraries
 find_package(Qt5 5.15 COMPONENTS Core Gui Widgets Concurrent Network Multimedia REQUIRED)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  find_package(Qt5 5.15 REQUIRED COMPONENTS DBus)
+endif()
 # Make executable app.
 add_executable(${APP_NAME} src/main.cpp icon.rc)
 add_library(desktop STATIC)
@@ -248,6 +251,10 @@ endif()
 
 # Install from source so a reused build cannot contribute stale assets.
 install(TARGETS Live2Desktop RUNTIME DESTINATION bin COMPONENT Desktop)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  install(FILES misc/Live2Desktop.desktop DESTINATION share/applications COMPONENT Desktop)
+  install(FILES misc/icons/Live2Desktop.png DESTINATION share/pixmaps COMPONENT Desktop)
+endif()
 include(cmake/stage.cmake)
 if(UNIX AND BUILD_SHARED_LIBS)
   set_target_properties(Live2Desktop PROPERTIES BUILD_WITH_INSTALL_RPATH ON INSTALL_RPATH "$ORIGIN/../lib")

@@ -8,7 +8,7 @@
 
 ## 运行桌面应用
 
-安装 Git、CMake 3.16 或更高版本、C++17 编译器、SQLite 3、libcurl、libyaml 开发文件和带 Multimedia 模块的 Qt 5.15。实时语音转写还需要 Qt 5 WebSockets。Linux 需要 X11 和 OpenGL 开发文件。Windows 请使用 MSVC，并在 CMake 配置命令中添加 `-DBUILD_SHARED_LIBS=OFF`。
+安装 Git、CMake 3.16 或更高版本、C++17 编译器、SQLite 3、libcurl、libyaml 开发文件和带 Multimedia 模块的 Qt 5.15。实时语音转写还需要 Qt 5 WebSockets。Linux 需要 Qt 5 D-Bus、X11 和 OpenGL 开发文件。Windows 请使用 MSVC，并在 CMake 配置命令中添加 `-DBUILD_SHARED_LIBS=OFF`。
 
 ```sh
 git clone --recurse-submodules https://github.com/SSRVodka/Live2Desktop.git
@@ -27,7 +27,7 @@ cmake --build build --config Release --target Live2Desktop --parallel 4
 
 [命令行和截图工具](docs/dev/configuration.md#skills-and-tools)默认关闭。启用后，模型可直接调用当前可用的工具。Linux 使用 Bash，Windows 使用 Windows PowerShell。在 Wayland 下使用截图功能，请在编译前安装 GIO、PipeWire 和 libpng 的开发文件。启用截图后，每次启动时选择一次显示器即可。X11 截图需要 ImageMagick 的 `import`。Windows 使用系统自带的截图接口。
 
-在托盘菜单的 **Keyboard shortcuts** 中，可以修改新建对话、添加图片和录音的快捷键，也可以将发送键从 Enter 改为 Ctrl+Enter。按 Shift+Enter 换行。启用语音识别后，在 Windows 和 X11 下可用 Ctrl+Shift+R 全局开始或停止录音。在 Wayland 下，请使用聊天窗口的 **Record** 按钮。
+在托盘菜单的 **Keyboard shortcuts** 中，可以修改新建对话、添加图片和录音的快捷键，也可以将发送键从 Enter 改为 Ctrl+Enter。按 Shift+Enter 换行。启用语音识别后，默认全局录音快捷键为 Ctrl+Shift+R。在 Wayland 下，桌面环境通过门户分配实际快捷键。[配置 Hyprland 快捷键](docs/dev/hyprland.md#global-recording-shortcut)。
 
 通过 **Chat options → Appearance** 切换深色或浅色主题。要自定义主题，先导出主题，修改 JSON 文件中的名称和颜色，再导入。参阅[主题配置](docs/dev/configuration.md#appearance)。
 
