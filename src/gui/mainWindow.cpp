@@ -20,6 +20,8 @@
 #include "utils/logger.h"
 #include "utils/platformWindowManager.h"
 #include "modules/hotkey/shortcut_handler.h"
+using namespace interaction;
+
 
 #define PREPARE_FOR_POPUP                                                                                    \
     setWindowFlags(windowFlags() & ~Qt::Tool);                                                               \

@@ -5,9 +5,11 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QtConcurrent/QtConcurrentRun>
+using namespace interaction;
+
 
 SessionAdapter::SessionAdapter(const ModuleConfig& settings)
-    : session(*this), mcp(std::make_unique<McpRuntime>()), audio(std::make_unique<AudioHandler>()) {
+    : session(*this,*this), mcp(std::make_unique<McpRuntime>()), audio(std::make_unique<AudioHandler>()) {
     workers.setMaxThreadCount(1);
     mcpReady = mcp->start(settings);
     QJsonArray tools;

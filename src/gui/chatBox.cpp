@@ -9,6 +9,8 @@
 #include <QScrollBar>
 #include <QTimer>
 #include <QVBoxLayout>
+using namespace interaction;
+
 
 ChatBox::ChatBox(SessionAdapter& adapter, QWidget* parent) : QDialog(parent), adapter(adapter) {
     setupUi(this);

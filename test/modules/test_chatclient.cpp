@@ -4,6 +4,8 @@
 #include <QTcpSocket>
 #include <QTest>
 #include <iostream>
+using namespace interaction;
+
 
 #define CHECK(expr)                                                                                          \
     do {                                                                                                     \
@@ -13,8 +15,8 @@
         }                                                                                                    \
     } while (false)
 
-struct TestAdapter : SessionServices {
-    Session session{*this};
+struct TestAdapter : SessionServices, IAgentBackend {
+    Session session{*this,*this};
     std::unique_ptr<Chat::Client> client;
     int spoken = 0;
     std::vector<ToolCall> calls;

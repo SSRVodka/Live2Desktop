@@ -1,6 +1,8 @@
-#include "core/session.h"
+#include "interaction/session.h"
 #include "core/avatar.h"
 #include <iostream>
+using namespace interaction;
+
 
 #define CHECK(expr)                                                                                          \
     do {                                                                                                     \
@@ -25,7 +27,7 @@ struct FakeAvatar final : AvatarEngine {
     void tap() override {}
 };
 
-struct Fake : SessionServices {
+struct Fake : SessionServices, IAgentBackend {
     Operation requestId = 0, toolId = 0, captureId = 0, speechId = 0;
     int requests = 0, stops = 0, inputs = 0;
     std::string spoken;
@@ -50,7 +52,7 @@ struct Fake : SessionServices {
 
 int main() {
     Fake io;
-    Session session(io);
+    Session session(io,io);
     const auto& state = session.state();
     session.toggleRecording(Input::Hotkey);
     session.toggleRecording(Input::Dialog);

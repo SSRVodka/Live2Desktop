@@ -2,6 +2,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <utility>
+using namespace interaction;
+
 
 namespace Chat {
 namespace {

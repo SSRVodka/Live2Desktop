@@ -1,5 +1,5 @@
 #pragma once
-#include "core/session.h"
+#include "interaction/session.h"
 #include "config/module_config.h"
 #include <QJsonArray>
 #include <QNetworkAccessManager>
@@ -10,24 +10,24 @@
 namespace Chat {
 class Client final : public QObject {
   public:
-    Client(Session& session, LLMConfig settings, QJsonArray tools = {}, int timeoutMs = 120000);
+    Client(interaction::Session& session, LLMConfig settings, QJsonArray tools = {}, int timeoutMs = 120000);
     ~Client() override;
-    void request(Operation id, const std::vector<Message>& history);
+    void request(interaction::Operation id, const std::vector<interaction::Message>& history);
     void cancel();
 
   private:
     void consume(bool final);
     void parse(const QByteArray& payload);
     void finish();
-    Session& session;
+    interaction::Session& session;
     LLMConfig settings;
     QJsonArray tools;
     QNetworkAccessManager network;
     QNetworkReply* pending = nullptr;
     QTimer timeout;
-    Operation operation = 0;
+    interaction::Operation operation = 0;
     QByteArray buffer;
-    std::map<int, ToolCall> calls;
+    std::map<int, interaction::ToolCall> calls;
     std::string text;
     bool malformed = false;
 };
