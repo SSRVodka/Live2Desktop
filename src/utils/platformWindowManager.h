@@ -1,67 +1,36 @@
-/**
- * @file platformWindowManager.h
- * @brief Unified platform window manager for cross-platform geometry handling
- * 
- * Supports:
- * - Windows (X11 bypass window manager)
- * - Linux X11 (X11 bypass window manager)
- * - Wayland/Hyprland (compositor IPC)
- */
-
 #pragma once
+#include <QObject>
+#include <QRect>
+#include <QTimer>
+#include <QJsonObject>
+#include <functional>
 
-#include <QtCore/QString>
-#include <QtCore/QPoint>
-#include <QtCore/QSize>
-#include <QtCore/QProcess>
-#include <QtCore/QJsonDocument>
-#include <QtCore/QJsonObject>
-#include <QtCore/QJsonArray>
-#include <QtWidgets/QWidget>
+class QLocalSocket;
+class QWidget;
+class PlatformWindowManager final : public QObject {
+  public:
+    void attach(QWidget*);
+    void edit(bool active);
+    void save();
+    void beforeClose(std::function<void()>);
+    bool isHyprland() const { return !directory.isEmpty(); }
+    static QRect visible(QRect desired, const QRect& work);
 
-class PlatformWindowManager {
-public:
-    PlatformWindowManager();
-
-    enum class Platform {
-        Windows,
-        X11,
-        Wayland_Hyprland,
-        Wayland_Other,
-        Unknown
-    };
-
-    Platform getPlatform() const { return m_platform; }
-    bool isHyprland() const { return m_platform == Platform::Wayland_Hyprland; }
-    bool isX11OrWindows() const { return m_platform == Platform::X11 || m_platform == Platform::Windows; }
-    QString getAppClass() const { return m_appClass; }
-
-    void setAppClass(const QString& appClass) { m_appClass = appClass; }
-
-    // Window flags for different modes
-    Qt::WindowFlags getNormalWindowFlags() const;
-    Qt::WindowFlags getGeometryEditWindowFlags() const;
-    void applyWindowFlags(QWidget* widget, Qt::WindowFlags flags);
-    void applyGeometryEditModeFlags(QWidget* widget);
-    void restoreNormalModeFlags(QWidget* widget);
-
-    // Geometry operations
-    bool restoreGeometry(const QPoint& pos, const QSize& size);
-    bool saveGeometry(QPoint& outPos, QSize& outSize);
-    bool setFloating(bool floating);
-
-    // Settings-based geometry (for Hyprland)
-    void saveGeometryToSettings(const QString& org, const QString& app, const QString& key, QWidget* widget);
-    bool restoreGeometryFromSettings(const QString& org, const QString& app, const QString& key, QWidget* widget);
-
-private:
-
-    Platform detectPlatform();
-    bool waitForWindow(int timeoutMs = 5000);
-    QJsonObject findWindow();
-    bool executeHyprctl(const QStringList& args);
-
-    Platform m_platform;
-    QString m_appClass;
+  private:
+    bool eventFilter(QObject*, QEvent*) override;
+    void subscribe();
+    void schedule(int delay);
+    void query();
+    void request(const QByteArray&, std::function<void(QByteArray)>);
+    void reconcile(QJsonObject window, QByteArray monitors);
+    void finish(bool retry = false);
+    QWidget* widget = nullptr;
+    QLocalSocket* events = nullptr;
+    QTimer delay, sampling;
+    QString directory;
+    std::function<void()> closing;
+    bool restoring = true, editing = false, busy = false, dirty = false;
+    int attempts = 0;
+    QRect target;
+    QString targetAddress;
 };
-

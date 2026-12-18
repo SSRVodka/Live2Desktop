@@ -27,7 +27,6 @@ class mainWindow : public QMainWindow, public Ui::mainWindow {
   protected:
     void closeEvent(QCloseEvent* e) override;
     void keyPressEvent(QKeyEvent* event) override;
-    void showEvent(QShowEvent* event) override;
 
   private slots:
     void exitApp();
@@ -39,21 +38,12 @@ class mainWindow : public QMainWindow, public Ui::mainWindow {
     void aboutAuthor();
 
   private:
-    void writeSettings();
-    void loadSettings();
     void loadStyleSheet();
 
     void loadModels();
     void setupTray();
 
-    // Platform-specific window helpers
-    void setupPlatformWindowFlags();
-    void restorePlatformGeometry();
-    void enterGeometryEditMode();
-    void exitGeometryEditMode();
-
     PlatformWindowManager platformHelper;
-    bool m_geometryRestored;
 
     QSystemTrayIcon* systemTray;
     QMenu* mainMenu;
@@ -66,8 +56,6 @@ class mainWindow : public QMainWindow, public Ui::mainWindow {
     QAction* settingsAction;
     QAction* chatAction;
     QAction* aboutAction;
-
-    QApplication* app;
 
     // configurations
     ModelCatalog& catalog;

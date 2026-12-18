@@ -23,29 +23,16 @@
 #include "modules/hotkey/shortcut_handler.h"
 using namespace interaction;
 
-
-#define PREPARE_FOR_POPUP                                                                                    \
-    setWindowFlags(windowFlags() & ~Qt::Tool);                                                               \
-    show();
-#define HIDE_POPUP                                                                                           \
-    setWindowFlags(windowFlags() | Qt::Tool);                                                                \
-    show();
-
 mainWindow::mainWindow(ModelCatalog& catalog, SessionAdapter& adapter)
-    : m_geometryRestored(false), systemTray(new QSystemTrayIcon(this)), app(qApp), catalog(catalog),
-      adapter(adapter) {
+    : systemTray(new QSystemTrayIcon(this)), catalog(catalog), adapter(adapter) {
     setupUi(this);
     setAttribute(Qt::WA_TranslucentBackground);
 
-    // Initialize Hyprland helper and setup platform-specific window flags
-
-    platformHelper.setAppClass(appName);
-    setupPlatformWindowFlags();
+    platformHelper.attach(this);
 
     animeWidget->initialModel(catalog.current);
     setupTray();
 
-    loadSettings();
     loadStyleSheet();
 
     if (!adapter.toolsReady())
@@ -61,7 +48,7 @@ mainWindow::mainWindow(ModelCatalog& catalog, SessionAdapter& adapter)
     });
 }
 
-mainWindow::~mainWindow() { writeSettings(); }
+mainWindow::~mainWindow() = default;
 
 void mainWindow::loadModels() {
     for (const auto& name : catalog.models) {
@@ -121,89 +108,43 @@ void mainWindow::setupTray() {
     systemTray->setContextMenu(mainMenu);
 }
 
-void mainWindow::exitApp() { app->exit(0); }
+void mainWindow::exitApp() {
+    platformHelper.beforeClose([] { QCoreApplication::quit(); });
+}
 
 void mainWindow::switchClicked(QAction* curAct) {
     const auto name = curAct->text().toStdString();
-    if (animeWidget->switchModel(name, [&] { return catalog.select(name); })) return;
+    if (animeWidget->switchModel(name, [&] { return catalog.select(name); }))
+        return;
     for (auto* action : modelList)
         action->setChecked(action->text().toStdString() == catalog.current);
     QMessageBox::warning(this, appName, tr("Failed to select or save the requested model."));
 }
 
-void mainWindow::geoEditMode(bool enter) {
-    if (enter) {
-        enterGeometryEditMode();
-    } else {
-        exitGeometryEditMode();
-    }
-}
+void mainWindow::geoEditMode(bool enter) { platformHelper.edit(enter); }
 
 void mainWindow::config() {
-    PREPARE_FOR_POPUP;
     ConfigDialog dialog(0);
     dialog.setCurrentModel(QString::fromStdString(catalog.current));
     dialog.exec();
-    HIDE_POPUP;
 }
 
 void mainWindow::chatBegin() {
-    PREPARE_FOR_POPUP;
     ChatBox chatBox(adapter, this);
     chatBox.exec();
-    HIDE_POPUP;
 }
 
 void mainWindow::keyPressEvent(QKeyEvent* event) {
-    if (geoEditAction->isChecked()) {
-        switch (event->key()) {
-        case Qt::Key_Return:
-            stdLogger.Debug("Geometry configurations confirmed");
-            // FIXME: expedient for Hyprland, get actual position from compositor after resize/move
-            if (platformHelper.isHyprland()) {
-                QPoint pos;
-                QSize size;
-                if (platformHelper.saveGeometry(pos, size)) {
-                    platformHelper.restoreGeometry(pos, size);
-                }
-            }
-            geoEditAction->setChecked(false);
-        }
-    }
+    if (geoEditAction->isChecked() && (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter))
+        geoEditAction->setChecked(false);
+    else
+        QMainWindow::keyPressEvent(event);
 }
 
 void mainWindow::closeEvent(QCloseEvent* e) {
     stdLogger.Info("App exited normally.");
-    this->app->exit(0);
-}
-
-void mainWindow::showEvent(QShowEvent* event) {
-    QMainWindow::showEvent(event);
-
-    // FIXME: expedient for Hyprland: restore window geometry when window first becomes visible
-    // Restore geometry on Hyprland when window first becomes visible
-    // Use a delayed call to ensure window is fully mapped by the compositor
-    if (platformHelper.isHyprland() && !m_geometryRestored) {
-        m_geometryRestored = true;
-        // Delay longer to ensure Hyprland has mapped the window
-        QTimer::singleShot(1000, this, &mainWindow::restorePlatformGeometry);
-    }
-}
-
-void mainWindow::writeSettings() {
-    if (platformHelper.isHyprland()) {
-        stdLogger.Info("Geometry was saved each time the user changes the window geometry on Hyprland");
-    } else {
-        platformHelper.saveGeometryToSettings("SSRVodka Inc.", appName, "geometry", this);
-    }
-}
-
-void mainWindow::loadSettings() {
-    if (platformHelper.isHyprland()) {
-        stdLogger.Info("Restoring geometry from Hyprland later (delayed)");
-    } else {
-        platformHelper.restoreGeometryFromSettings("SSRVodka Inc.", appName, "geometry", this);
-    }
+    e->ignore();
+    exitApp();
 }
 
 void mainWindow::loadStyleSheet() {
@@ -219,7 +160,6 @@ void mainWindow::loadStyleSheet() {
 }
 
 void mainWindow::aboutAuthor() {
-    PREPARE_FOR_POPUP;
     QMessageBox::about(0, tr("About me & my program"),
                        QString("<h2>%1</h2>"
                                "<p>Copyright &copy; 2023-2025 SSRVodka Inc. "
@@ -230,35 +170,4 @@ void mainWindow::aboutAuthor() {
                                "please visit <a href='https://sjtuxhw.top/myBlog/'>my blog</a>"
                                " or visit <a href='https://github.com/SSRVodka'>Github</a> :)")
                            .arg(appName));
-    HIDE_POPUP;
-}
-
-void mainWindow::setupPlatformWindowFlags() {
-    platformHelper.applyWindowFlags(this, platformHelper.getNormalWindowFlags());
-}
-
-void mainWindow::restorePlatformGeometry() {
-    platformHelper.restoreGeometryFromSettings("SSRVodka Inc.", appName, "geometry", this);
-}
-
-void mainWindow::enterGeometryEditMode() {
-    if (platformHelper.isHyprland()) {
-        // On Hyprland: request resize/move from compositor
-        platformHelper.setFloating(true);
-        // Use Qt's system resize which works on Wayland via QWindow
-        if (QWindow* win = windowHandle()) {
-            win->startSystemResize(Qt::TopEdge | Qt::LeftEdge | Qt::RightEdge | Qt::BottomEdge);
-        }
-    } else {
-        // On X11/Windows: Show window frame for manual resize
-        platformHelper.applyGeometryEditModeFlags(this);
-    }
-}
-
-void mainWindow::exitGeometryEditMode() {
-    if (platformHelper.isHyprland()) {
-        platformHelper.setFloating(true);
-    } else {
-        platformHelper.restoreNormalModeFlags(this);
-    }
 }

@@ -37,16 +37,18 @@ int main(int argc, char** argv) {
     }
     std::signal(SIGINT, requestStop);
     std::signal(SIGTERM, requestStop);
-    QTimer shutdown;
-    QObject::connect(&shutdown, &QTimer::timeout, &app, [&] {
-        if (stopping) app.quit();
-    });
-    shutdown.start(250);
     QString warning;
     const auto options = settings::load(warning);
-    if (!warning.isEmpty()) QMessageBox::warning(nullptr, appName, warning);
+    if (!warning.isEmpty())
+        QMessageBox::warning(nullptr, appName, warning);
     SessionAdapter adapter(options);
     mainWindow window(catalog, adapter);
+    QTimer shutdown;
+    QObject::connect(&shutdown, &QTimer::timeout, &app, [&] {
+        if (stopping)
+            window.close();
+    });
+    shutdown.start(250);
     window.show();
     return app.exec();
 }

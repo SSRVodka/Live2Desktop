@@ -25,4 +25,5 @@ target_link_libraries(utils
     PUBLIC
     Qt5::Core
     Qt5::Widgets
+    Qt5::Network
 )

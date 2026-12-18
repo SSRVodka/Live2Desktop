@@ -23,3 +23,8 @@ set_tests_properties(desktop PROPERTIES
 add_executable(test_speech modules/test_speech.cpp)
 target_link_libraries(test_speech PRIVATE moduleaudio Qt5::Test)
 add_test(NAME speech COMMAND test_speech)
+
+add_executable(test_placement gui/test_placement.cpp)
+target_link_libraries(test_placement PRIVATE utils Qt5::Test)
+add_test(NAME placement COMMAND test_placement)
+set_tests_properties(placement PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
