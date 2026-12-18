@@ -96,7 +96,7 @@ void Session::notify(Kind kind, Operation id, std::string payload, const Frame* 
         } catch (...) {
         } // An observer cannot interrupt a state transition.
     }
-    services.changed();
+    services->changed();
 }
 bool Session::submit(std::string text, std::vector<Frame> parts) {
     if (busy) {
@@ -138,11 +138,11 @@ bool Session::submitNow(std::string text, std::vector<Frame> parts, bool command
         history.clear();
         runtime->retained.clear();
         runtime->pages.clear();
-        services.changed();
+        services->changed();
         return true;
     }
     if (commands && parts.empty() && (text == "/say" || text.rfind("/say ", 0) == 0)) {
-        if (!services.speechEnabled() || trim(text.substr(4)).empty()) {
+        if (!services->speechEnabled() || trim(text.substr(4)).empty()) {
             data.error = "Speech synthesis and text are required";
             notify(Kind::Failure, 0, data.error);
             return false;
@@ -200,7 +200,7 @@ void Session::ask() {
     if (firstRequest)
         notify(Kind::RunStarted, run);
     else
-        services.changed();
+        services->changed();
     runtime->request();
 }
 bool Session::accepts(Operation id) const {
@@ -406,11 +406,11 @@ void Session::interrupt() {
         data.capture = Capture::Idle;
         data.voiceActive = false;
         data.transcript.clear();
-        services.stopCapture();
+        services->stopCapture();
         if (capturing)
             notify(Kind::CaptureStopped, recording);
         else
-            services.changed();
+            services->changed();
     }
     stopSpeech();
 }
@@ -434,7 +434,7 @@ void Session::fail(Operation id, std::string error) {
             data.capture = Capture::Idle;
             data.voiceActive = false;
             data.transcript.clear();
-            services.stopCapture();
+            services->stopCapture();
         } else if (id == speech) {
             speechFailed = true;
             stopSpeech();
@@ -447,23 +447,23 @@ void Session::fail(Operation id, std::string error) {
 void Session::toggleRecording(Input source) {
     dispatch([this, source] {
         if (data.capture == Capture::Idle) {
-            if (!services.captureEnabled())
+            if (!services->captureEnabled())
                 return;
             interrupt();
             data.error.clear();
             data.capture = Capture::Recording;
             data.transcript.clear();
-            data.automaticCapture = services.automaticCapture();
+            data.automaticCapture = services->automaticCapture();
             data.microphone = source;
             run = 0;
             recording = allocate();
             notify(Kind::CaptureStarted, recording);
-            services.record(recording);
+            services->record(recording);
         } else if (data.capture == Capture::Recording && source == data.microphone) {
             data.capture = Capture::Transcribing;
             data.voiceActive = false;
             notify(Kind::CaptureStopped, recording);
-            services.transcribe(recording);
+            services->transcribe(recording);
         }
     });
 }
@@ -502,25 +502,25 @@ void Session::transcript(Operation id, std::string text) {
     });
 }
 void Session::startSpeech(std::string text) {
-    if (speechFailed || text.empty() || !services.speechEnabled())
+    if (speechFailed || text.empty() || !services->speechEnabled())
         return;
     if (!speech) {
         speech = allocate();
         data.playback = Playback::Synthesizing;
         notify(Kind::SynthesisStarted, speech);
     }
-    services.speak(speech, text);
+    services->speak(speech, text);
 }
 void Session::finishSpeech() {
     if (speech)
-        services.finishSpeech(speech);
+        services->finishSpeech(speech);
 }
 void Session::stopSpeech() {
     if (!speech)
         return;
     auto old = std::exchange(speech, 0);
     data.playback = Playback::Idle;
-    services.stopSpeech();
+    services->stopSpeech();
     notify(Kind::PlaybackStopped, old);
 }
 bool Session::playing(Operation id) {

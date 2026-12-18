@@ -40,7 +40,7 @@ flowchart TB
 
 | Component | Owns |
 |---|---|
-| Agent | Configuration, shared resources, extension registration and opening or resuming conversations |
+| Agent | Configuration, shared capture, extension registration and the saved conversation catalog |
 | Session and runtime | One conversation, input validation, run lifecycle, model requests, tool continuation, interruption and cancellation |
 | Event system | Workflow customization, authorization, ordered observations, subscription lifetime and diagnostic logging |
 | Streams | Bounded media queues, ordering, backpressure, audio conversion and playback timing |
@@ -167,6 +167,24 @@ On interruption, invalidate the relevant run and playback IDs, discard queued sp
 
 Live2Desktop saves conversations in its application data directory. `Agent::open(file)` defaults to a `data` directory beside the configuration file. When constructing an agent from `ModuleConfig`, set `dataDirectory` for persistent storage or leave it empty for an in-memory session.
 
+### Saved conversations
+
+Use one C++ `Agent` per desktop profile. The SQLite catalog holds stable conversation IDs and editable titles, including empty conversations. `conversations()` lists them newest first. `openSession(id)` resumes an existing conversation or registers a host-chosen ID. The desktop opens `default` on first use.
+
+```cpp
+auto owner = agent::Agent::open("agent.json", "data");
+auto chat = owner.createConversation("Planning");
+auto session = owner.openSession(chat.id);
+owner.renameConversation(chat.id, "Trip planning");
+auto saved = owner.conversations();
+```
+
+Each conversation accepts one turn at a time. Poll every live session on the owner thread to overlap independent model requests. Keep one open session per ID. Each session has its own context, tools, approvals, history and cancellation. The desktop calls `setServices(nullptr)` when leaving a conversation to release the microphone and stop speech while its text request continues. Attach the foreground services with `setServices(devices)`.
+
+Close the session before calling `owner.deleteConversation(chat.id)`. Deletion removes the title, messages, checkpoint and stored attachments. Submitting `/clear` removes the history and checkpoint while retaining the conversation. The catalog requires persistent storage.
+
+### Conversation history
+
 Keep three representations of a conversation. SQLite stores the original messages, timestamps, tool calls, results and checkpoints. Attachments retain their message ID, position, format, sequence number and timestamp. Tool images sent to a vision model follow their batch of results and identify the originating call. The session restores records in memory. Hosts can read up to 200 messages per page, using the first ID in a page as the exclusive upper bound for the next read. The context manager builds a smaller input for the model.
 
 ```mermaid
@@ -207,12 +225,14 @@ Use the [Agent Skills format](https://agentskills.io/specification). Each skill 
 
 ### Tool registry
 
-The session uses one registry for built-in, MCP and host tools. It always advertises enabled history retrieval and the skill helpers when skills exist. With even one available optional tool, the model receives `discover_tools` and a compact list of eligible names.
+The session uses one registry for built-in, MCP and host tools. Every request carries the full schemas for enabled and available built-ins, including `history_search`, `shell` and `screenshot`. The session includes skill helpers when skills exist. Built-ins need no discovery and consume no retention slots.
 
-1. Call `discover_tools` with `{}` to browse or `{"query":"shell"}` to search names and descriptions. Exact names come first. Keyword searches require every word and ignore ASCII case.
+When host or MCP tools are available, the model also receives `discover_tools` and a compact list of their names.
+
+1. Call `discover_tools` with `{}` to browse or `{"query":"calendar"}` to search names and descriptions. Exact names come first. Keyword searches require every word and ignore ASCII case.
 2. Each page returns up to four entries in `matches`, including each tool’s name, description and parameter schema. Pass the returned `next_cursor` as the sole `cursor` argument to continue. Restart the search when the session or available catalog changes.
 3. Call a tool by its exact name. Searching leaves the advertised schemas unchanged. Every call, including a known name used without search, goes through availability, argument validation and the [same hooks](interaction.md#workflow-and-access-control).
-4. After a successful call, subsequent requests include the full schema. The session keeps the 16 most recently used optional tools and evicts the least recently used one. Denied and failed calls do not promote a tool. The selection survives turn boundaries and resets on `/clear` or session close.
+4. After a successful call, subsequent requests include the full schema. The session keeps the 16 most recently used host or MCP tools and evicts the least recently used one. Denied and failed calls do not promote a tool. The selection survives turn boundaries and resets on `/clear` or session close.
 
 Skill activation lasts for the current task. Retaining a tool schema across turns grants no permission to use it.
 
@@ -230,9 +250,9 @@ All three implementations and their platform code live in libagent. Live2Desktop
 
 ### Wayland authorization
 
-With screenshots enabled, opening a libagent session starts an asynchronous [ScreenCast portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.ScreenCast.html) request on a worker thread. Live2Desktop opens one session at startup and shares it across turns, chat windows and character switches. An embedding host should keep the same session open to reuse its grant.
+With screenshots enabled, opening a libagent session starts an asynchronous [ScreenCast portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.ScreenCast.html) request on a worker thread. Sessions opened by the same `Agent` share one grant. Live2Desktop opens its first session at startup and keeps the agent alive across conversation and character switches.
 
-The portal selects one monitor and supplies a restricted PipeWire connection. No restore token is saved. The tool becomes discoverable after the stream is ready. Each approved call activates the stream to read a frame, returns a PNG and pauses the stream. The runtime closes pending requests and releases the stream when the session ends. Revocation removes the tool from subsequent model requests. Hook decisions and the attachment policy still apply to each call.
+The portal selects one monitor and supplies a restricted PipeWire connection. No restore token is saved. The model receives the screenshot schema once the stream is ready. Each approved call activates the stream to read a frame, returns a PNG and pauses the stream. The runtime releases the stream once the agent and its sessions have closed. Revocation removes the tool from subsequent model requests. Hook decisions and the attachment policy still apply to each call.
 
 ## Configuration
 

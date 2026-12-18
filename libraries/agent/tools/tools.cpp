@@ -110,7 +110,10 @@ void Runtime::builtins() {
              runShell});
 #ifdef AGENT_SCREENSHOT
     if (config.screenshot) {
-        capture = openCapture();
+        auto& source = session.resources ? session.resources->capture : capture;
+        if (!source)
+            source = openCapture();
+        capture = source;
         if (capture)
             add({"screenshot", "Capture the authorized display as PNG", emptyObject,
                  [source = capture](auto&, auto& stop) {
@@ -120,6 +123,8 @@ void Runtime::builtins() {
                  }});
     }
 #endif
+    for (const auto& [name, _] : registry)
+        builtIn.insert(name);
     for (auto& [name, spec] : mcp.definitions) {
         if (name == "shell" || name == "screenshot" || name == "history_search" ||
             name.rfind("action:", 0) == 0 || registry.count(name)) {
@@ -142,7 +147,7 @@ bool Session::addTool(Tool t) {
 std::vector<std::string> Runtime::catalog() const {
     std::vector<std::string> names;
     for (const auto& [name, tool] : registry)
-        if (tool.execute && available(name))
+        if (!builtIn.count(name) && available(name))
             names.push_back(name);
     return names;
 }
@@ -152,8 +157,8 @@ std::string Runtime::definitions() const {
     for (const auto& [name, tool] : registry) {
         if (name == "discover_tools" && names.empty())
             continue;
-        if (tool.execute && (std::find(retained.begin(), retained.end(), name) == retained.end() ||
-                             !std::binary_search(names.begin(), names.end(), name)))
+        if (!available(name) || (!builtIn.count(name) &&
+                                 std::find(retained.begin(), retained.end(), name) == retained.end()))
             continue;
         auto spec = specification(tool);
         if (name == "discover_tools") {
@@ -279,7 +284,7 @@ void Runtime::run(std::vector<ToolCall> calls) {
         m.toolStatus = "pending";
         session.store(std::move(m));
     }
-    session.services.changed();
+    session.services->changed();
     for (size_t i = 0; i < calls.size(); ++i)
         schedule(calls[i].name, calls[i].arguments, session.generation, i);
 }
@@ -415,7 +420,7 @@ void Runtime::complete(Job& j, Status status, ToolResult result) {
         return;
     }
 
-    if (status == Status::Completed && j.tool.execute) {
+    if (status == Status::Completed && !builtIn.count(name)) {
         retained.erase(std::remove(retained.begin(), retained.end(), name), retained.end());
         retained.push_back(name);
         if (retained.size() > 16)

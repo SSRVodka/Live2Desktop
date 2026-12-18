@@ -337,6 +337,60 @@ void actions() {
     until(s, [&] { return outcomes.size() == 10; });
     CHECK(outcomes.back().name == "action:fall" && outcomes.back().status == Status::Failed);
 }
+void foreground() {
+    struct Devices : Host {
+        int stopped = 0, released = 0;
+        bool captureEnabled() const override { return true; }
+        void stopCapture() override { ++released; }
+        void stopSpeech() override { ++stopped; }
+    } devices;
+    Agent owner;
+    auto s = owner.openSession("first", &devices, &devices);
+    s->toggleRecording(Input::Dialog);
+    s->setServices(nullptr);
+    CHECK(devices.released == 1 && s->state().ready());
+    s->setServices(&devices);
+    CHECK(s->submit("speak"));
+    s->chunk(devices.current, "One! ", true);
+    CHECK(devices.spoken == 1);
+    s->setServices(nullptr);
+    CHECK(devices.stopped == 1 && !s->state().ready());
+    s->reply(devices.current, "Two!");
+    CHECK(devices.spoken == 1 && s->state().history.back().text == "One! Two!");
+}
+void conversations(const fs::path& root) {
+    ModuleConfig config;
+    config.dataDirectory = root;
+    Host host;
+    Agent owner(config);
+    auto first = owner.openSession("default", &host, &host);
+    CHECK(first->submit("keep"));
+    first->reply(host.current, "kept");
+    auto item = owner.createConversation("New chat");
+    auto second = owner.openSession(item.id, &host, &host);
+    CHECK(second->submit("hello", {{Modality::Image, "png", 0, 0, "image/png"}}));
+    try {
+        owner.deleteConversation(item.id);
+        CHECK(false);
+    } catch (const std::logic_error&) {}
+    second->reply(host.current, "ok");
+    owner.renameConversation(item.id, "  Notes  ");
+    second.reset();
+    auto list = Agent(config).conversations();
+    CHECK(list.size() == 2 && list[0].id == item.id && list[0].title == "Notes");
+    second = owner.openSession(item.id, &host, &host);
+    CHECK(second->state().history.front().attachments.front().bytes == "png");
+    CHECK(second->submit("/clear") && owner.conversations().front().title == "Notes");
+    CHECK(second->submit("again", {{Modality::Image, "png", 0, 0, "image/png"}}));
+    second->reply(host.current, "ok");
+    second.reset();
+    owner.deleteConversation(item.id);
+    CHECK(!exists(root / "attachments" / item.id));
+    list = owner.conversations();
+    CHECK(list.size() == 1 && list.front().id == "default");
+    first.reset();
+    CHECK(owner.openSession("default")->state().history.back().text == "kept");
+}
 void images(const fs::path& root) {
     ModuleConfig opts;
     opts.search = false;
@@ -503,11 +557,19 @@ void history(const fs::path& root) {
         enabled->reply(host.current, "ok");
         return;
     }
+    CHECK(enabled->submit("list"));
+    CHECK(host.tools.find("timeout_ms") != std::string::npos &&
+          host.tools.find("discover_tools") == std::string::npos);
+    enabled->reply(host.current, "ok");
+    CHECK(invoke(*enabled, "discover_tools").result.find("shell") == std::string::npos);
     auto deny = enabled->hooks().before("shell", [](auto&) { return Decision::Deny; });
     CHECK(invoke(*enabled, "shell", Json{{"command", command}}.dump()).status == Status::Denied);
     deny.reset();
     auto output = invoke(*enabled, "shell", Json{{"command", command}}.dump());
     CHECK(output.status == Status::Completed && output.result.find(u8"你好") != std::string::npos);
+    CHECK(enabled->submit("/clear") && enabled->submit("tools"));
+    CHECK(host.tools.find("timeout_ms") != std::string::npos);
+    enabled->reply(host.current, "ok");
     auto error = invoke(*enabled, "shell", R"({"command":"exit 7"})");
     CHECK(error.status == Status::Failed && Json::parse(error.result)["exit_code"] == 7);
     auto timed = invoke(*enabled, "shell", Json{{"command", sleep}, {"timeout_ms", 30}}.dump());
@@ -536,15 +598,19 @@ void portal(const fs::path& work) {
     ModuleConfig settings;
     settings.screenshot = true;
     Host host;
-    auto listed = [](Session& s) {
-        return invoke(s, "discover_tools").result.find("screenshot") != std::string::npos;
+    auto listed = [&](Session& s) {
+        CHECK(s.submit("list"));
+        s.cancel();
+        CHECK(host.tools.find("discover_tools") == std::string::npos);
+        return host.tools.find("screenshot") != std::string::npos;
     };
     for (int i : {1, 2}) {
         auto s = Agent(settings).openSession("pending", &host, &host);
         until(*s, [&] { return exists(work / std::to_string(i)); });
         CHECK(!listed(*s) && invoke(*s, "screenshot").status == Status::Denied);
     }
-    auto s = Agent(settings).openSession("granted", &host, &host);
+    Agent owner(settings);
+    auto s = owner.openSession("granted", &host, &host);
     until(*s, [&] { return listed(*s); });
     for (int i = 0; i < 2; ++i) {
         CHECK(s->submit("show"));
@@ -555,6 +621,8 @@ void portal(const fs::path& work) {
         CHECK(images.front().bytes.substr(16, 8) == std::string("\0\0\0\x60\0\0\0\x40", 8));
         s->reply(host.current, "done");
     }
+    auto another = owner.openSession("another", &host, &host);
+    CHECK(listed(*another));
     std::ofstream(work / "revoke").close();
     until(*s, [&] { return !listed(*s); });
     CHECK(invoke(*s, "screenshot").status == Status::Denied);
@@ -567,7 +635,7 @@ void screenshot() {
     settings.screenshot = true;
     Host host;
     auto session = Agent(settings).openSession("capture", &host, &host);
-    CHECK(session->submit("show"));
+    CHECK(session->submit("show") && host.tools.find("screenshot") != std::string::npos);
     session->reply(host.current, "", {{"screen", "screenshot", "{}"}});
     until(*session, [&] { return !session->usingTools(); });
     const auto& result = host.input.back();
@@ -610,6 +678,8 @@ int main(int argc, char** argv) {
         delivery();
         closeDuringCallback();
         actions();
+        foreground();
+        conversations(root / "conversations");
         images(root);
         unavailable();
         history(root);

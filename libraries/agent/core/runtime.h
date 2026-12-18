@@ -4,6 +4,7 @@
 #include <future>
 #include <mutex>
 #include <optional>
+#include <stdexcept>
 #include <unordered_map>
 struct sqlite3;
 namespace agent {
@@ -33,6 +34,15 @@ struct Http {
 };
 using Clock = std::chrono::steady_clock;
 class ScreenCapture;
+inline void validateConversationId(const std::string& id) {
+    if (id.empty() || id.size() > 128 ||
+        id.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_") != id.npos)
+        throw std::invalid_argument("Invalid conversation ID");
+}
+struct AgentResources {
+    std::shared_ptr<ScreenCapture> capture;
+    std::set<std::string> open;
+};
 class Runtime {
     Session& session;
     ModuleConfig config;
@@ -43,6 +53,7 @@ class Runtime {
     std::shared_ptr<ScreenCapture> capture;
     bool available(const std::string&) const;
     std::map<std::string, Tool> registry;
+    std::set<std::string> builtIn;
     std::deque<std::string> retained;
     struct SearchPage {
         std::string cursor, query;

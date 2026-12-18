@@ -89,6 +89,7 @@ class ModelProvider {
     virtual bool ownsTools() const { return false; }
 };
 class Runtime;
+struct AgentResources;
 struct ToolResult {
     std::string text;
     std::vector<Frame> images;
@@ -134,7 +135,7 @@ class Session {
   public:
     Session(ModelProvider& provider, SessionServices& services);
     Session(std::string id, const ModuleConfig&, const Hooks* parent, SessionServices* devices,
-            ModelProvider* provider);
+            ModelProvider* provider, std::shared_ptr<AgentResources> resources = {});
     ~Session();
     Hooks& hooks() { return observers; }
     Capabilities capabilities() const;
@@ -152,6 +153,7 @@ class Session {
     void post(std::function<void(Session&)>);
     void setReasoning(Operation, std::string);
     void stopPlayback();
+    void setServices(SessionServices* devices);
     Session(const Session&) = delete;
     const SessionState& state() const { return data; }
     bool usingTools() const {
@@ -185,7 +187,8 @@ class Session {
     uint64_t messageId = 0;
     std::unique_ptr<Runtime> runtime;
     ModelProvider* provider;
-    SessionServices& services;
+    SessionServices* services;
+    std::shared_ptr<AgentResources> resources;
     SessionState data;
     static Operation allocate();
     Operation run = 0, generation = 0, recording = 0, speech = 0;

@@ -8,6 +8,8 @@ namespace agent {
 namespace {
 SessionServices silent;
 }
+Agent::Agent(ModuleConfig options)
+    : settings(std::move(options)), resources(std::make_shared<AgentResources>()) {}
 Agent Agent::open(const std::filesystem::path& file, std::filesystem::path data) {
     auto opts = ModuleConfig::load(file);
     opts.dataDirectory = data.empty() ? file.parent_path() / "data" : std::move(data);
@@ -18,18 +20,19 @@ Agent Agent::open(const std::filesystem::path& file, std::filesystem::path data)
 }
 std::unique_ptr<Session> Agent::openSession(std::string id, SessionServices* devices,
                                             ModelProvider* provider) {
-    return std::make_unique<Session>(std::move(id), settings, &registrations, devices, provider);
+    return std::make_unique<Session>(std::move(id), settings, &registrations, devices, provider, resources);
 }
 Session::Session(ModelProvider& p, SessionServices& io) : Session("default", {}, nullptr, &io, &p) {}
 Session::Session(std::string id, const ModuleConfig& options, const Hooks* parent, SessionServices* io,
-                 ModelProvider* p)
-    : conversation(std::move(id)), observers(parent), provider(p), services(io ? *io : silent),
-      data{history} {
-    if (conversation.empty() || conversation.size() > 128 ||
-        conversation.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_") !=
-            std::string::npos)
-        throw std::invalid_argument("Invalid conversation ID");
+                 ModelProvider* p, std::shared_ptr<AgentResources> shared)
+    : conversation(std::move(id)), observers(parent), provider(p), services(io ? io : &silent),
+      resources(std::move(shared)), data{history} {
+    validateConversationId(conversation);
+    if (resources && resources->open.count(conversation))
+        throw std::logic_error("Conversation is already open");
     runtime = std::make_unique<Runtime>(*this, options);
+    if (resources)
+        resources->open.insert(conversation);
     if (!history.empty())
         messageId = history.back().id;
 }
@@ -45,6 +48,16 @@ Session::~Session() {
             runtime->complete(*job, Status::Cancelled, {});
     runtime->jobs.clear();
     observers.drain();
+    if (resources)
+        resources->open.erase(conversation);
+}
+void Session::setServices(SessionServices* devices) {
+    dispatch([this, devices] {
+        if (data.capture != Capture::Idle)
+            interrupt();
+        stopSpeech();
+        services = devices ? devices : &silent;
+    });
 }
 Capabilities Session::capabilities() const {
     return provider ? provider->capabilities()
