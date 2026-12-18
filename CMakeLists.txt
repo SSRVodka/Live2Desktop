@@ -24,6 +24,20 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+include(CTest)
+add_library(application_core STATIC src/core/session.cpp src/drivers/wavFileHandler.cpp)
+target_include_directories(application_core PUBLIC ${PROJECT_SOURCE_DIR}/src)
+set_target_properties(application_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+if(BUILD_TESTING)
+  add_executable(test_session test/test_session.cpp)
+  target_link_libraries(test_session PRIVATE application_core)
+  add_test(NAME session COMMAND test_session)
+endif()
+option(CORE_ONLY "Build the application logic without desktop dependencies" OFF)
+if(CORE_ONLY)
+  return()
+endif()
+
 if(${CMAKE_HOST_SYSTEM_PROCESSOR} MATCHES "i386")
   set(ARCH "x86" CACHE STRING "" FORCE)
 elseif(${CMAKE_HOST_SYSTEM_PROCESSOR} MATCHES "x86_64")
@@ -164,7 +178,6 @@ set(MAIN_SRC
   src/drivers/modelParameters.cpp
   src/drivers/resourceLoader.cpp
   src/drivers/textureManager.cpp
-  src/drivers/wavFileHandler.cpp
   src/drivers/tools.cpp
   src/gui/animeWidget.cpp
   src/gui/configDialog.cpp
@@ -218,6 +231,7 @@ target_link_libraries(${APP_NAME}
 
 # Link Modules
 target_link_libraries(${APP_NAME}
+  application_core
   utils
   modulechat
   moduleaudio
