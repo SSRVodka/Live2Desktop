@@ -103,6 +103,7 @@ struct SessionState {
     bool voiceActive = false, automaticCapture = false;
     bool ready() const { return capture == Capture::Idle && generation == Generation::Idle; }
     Activity activity() const;
+    std::string visibleReply() const;
 };
 
 // All entry points belong to a single executor. Post worker completions to it.
@@ -111,6 +112,10 @@ class Session {
     Session(IAgentBackend& backend, SessionServices& services);
     Session(const Session&) = delete;
     const SessionState& state() const { return data; }
+    bool usingTools() const {
+        return data.generation == Generation::Tools ||
+               (data.generation != Generation::Idle && !activeTools.empty());
+    }
     using Listener = std::function<void(const Event&)>;
     void subscribe(Listener listener) { listeners.push_back(std::move(listener)); }
     bool submit(std::string text, std::vector<Frame> parts = {});

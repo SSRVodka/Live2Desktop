@@ -50,6 +50,7 @@ size_t sentenceEnd(const std::string& s, bool phrase) {
     return phrase && space != s.npos ? space + 1 : 0;
 }
 } // namespace
+std::string SessionState::visibleReply() const { return visible(partial, false); }
 Activity SessionState::activity() const {
     if (capture == Capture::Recording && (!automaticCapture || voiceActive))
         return Activity::Listening;
@@ -246,7 +247,7 @@ void Session::reply(Operation id, std::string text, std::vector<ToolCall> calls)
             return;
         }
         data.partial += text;
-        auto answer = trim(visible(data.partial, false));
+        auto answer = trim(data.visibleReply());
         if (calls.empty()) {
             if (answer.empty() && data.images.empty() && !nativeAudio) {
                 fail(id, "Empty response");
@@ -262,6 +263,7 @@ void Session::reply(Operation id, std::string text, std::vector<ToolCall> calls)
                 }
         }
         backend.complete({"assistant", std::move(answer), calls, {}, std::move(data.images)});
+        data.images.clear();
         data.partial.clear();
         nativeAudio = false;
         if (!calls.empty()) {

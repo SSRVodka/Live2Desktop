@@ -9,6 +9,7 @@
 #include <ctime>
 
 #include "gui/mainWindow.h"
+#include "gui/theme.h"
 #include "modules/sessionAdapter.h"
 #include "drivers/resourceLoader.h"
 
@@ -21,6 +22,7 @@ int main(int argc, char** argv) {
     std::srand(std::time(nullptr));
     QApplication app(argc, argv);
     app.setApplicationName(appName);
+    ThemeManager::instance();
     QDir::setCurrent(QCoreApplication::applicationDirPath());
     QLockFile lock("app.lock");
     lock.setStaleLockTime(0);

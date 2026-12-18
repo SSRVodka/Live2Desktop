@@ -94,12 +94,16 @@ int main() {
     CHECK(remote.submit("explain and draw"));
     remote.toolActivity(request, "draw", true);
     remote.toolActivity(request, "draw", true);
-    remote.chunk(request, "First sentence.", true);
+    CHECK(remote.usingTools());
+    remote.chunk(request, "<think>private.</think>First sentence.", true);
+    CHECK(remote.state().visibleReply() == "First sentence." && host.segments.back() == "First sentence.");
     CHECK(remote.playing(host.playing));
     remote.chunk(request, " More while drawing.", true);
     CHECK(started == 1 && done == 0 && remote.state().activity() == Activity::Speaking);
     remote.toolActivity(request, "draw", false);
+    CHECK(!remote.usingTools());
     remote.receive(request, pic);
+    CHECK(remote.state().images.size() == 1 && remote.state().activity() == Activity::Speaking);
     remote.reply(request, "");
     CHECK(done == 1 && agent.snapshot().back().attachments.size() == 1 &&
           remote.state().activity() == Activity::Speaking);

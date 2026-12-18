@@ -21,6 +21,8 @@ cmake --build build --config Release --target Live2Desktop --parallel 4
 2. Open **Service settings**. Copy the [settings example](docs/dev/configuration.md#settings-schema), enter your service URLs and model names, and remove unused services. Use `credential_env` to name an environment variable containing your key. Save and restart.
 3. Open **Chat**. Type a message or click **Record** and then **Stop**. With image input enabled, press `Ctrl+O` to attach a picture. Use `/say Hello` to try voice output or `/clear` to clear the conversation.
 
+Press Enter to send or Shift+Enter for a new line. Open **Chat options → Appearance** to switch between Dark and Light. To create a custom theme, export one, change its name and colors in the JSON file, then import it. [Theme fields](docs/dev/configuration.md#appearance)
+
 ## Use the interaction library
 
 Build the C++17 library without Qt or Live2D. Set `BUILD_SHARED_LIBS=OFF` for a static library.

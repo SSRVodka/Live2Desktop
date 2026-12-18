@@ -28,3 +28,8 @@ add_executable(test_placement gui/test_placement.cpp)
 target_link_libraries(test_placement PRIVATE utils Qt5::Test)
 add_test(NAME placement COMMAND test_placement)
 set_tests_properties(placement PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+add_executable(test_chat gui/test_chat.cpp)
+target_link_libraries(test_chat PRIVATE desktop Qt5::Test)
+add_test(NAME chat_ui COMMAND test_chat)
+set_tests_properties(chat_ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1" TIMEOUT 20)

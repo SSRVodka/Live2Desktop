@@ -1,28 +1,41 @@
 #pragma once
 #include <QDialog>
-#include "ui_chatBox.h"
+#include <QTextEdit>
+#include <QToolButton>
 
 class SessionAdapter;
-class MessageBubble;
-class QVBoxLayout;
-
-class ChatBox final : public QDialog, public Ui::ChatBox {
+class Transcript;
+class QLabel;
+class QAction;
+class ChatBox final : public QDialog {
     Q_OBJECT
   public:
-    ChatBox(SessionAdapter& adapter, QWidget* parent);
+    explicit ChatBox(SessionAdapter& adapter, QWidget* parent = nullptr);
+    void setCharacter(const QString& name, const QImage& portrait = {});
+    QTextEdit* inputEdit;
+    QToolButton *sendBtn, *recordBtn;
 
-  private slots:
-    void on_sendBtn_clicked();
-    void on_configBtn_clicked();
-    void on_recordBtn_clicked();
+  protected:
+    bool eventFilter(QObject*, QEvent*) override;
+    void hideEvent(QHideEvent*) override;
+    void resizeEvent(QResizeEvent*) override;
 
   private:
     void refresh();
-    void updateSendButton();
-    MessageBubble* append(const QString& text, const QString& role);
+    void restyle();
+    void updateComposer();
+    void updateTitle();
+    void send();
+    void attach();
+    void saveGeometrySetting();
     SessionAdapter& adapter;
-    QVBoxLayout* messages;
-    MessageBubble* pending = nullptr;
-    size_t displayed = 0;
+    Transcript* transcript;
+    QLabel *avatar, *title, *status, *notice, *thumbnail, *emptyTitle, *emptyText, *emblem;
+    QWidget *empty, *attachmentBar;
+    QToolButton *menuButton, *attachButton, *removeButton;
+    QAction* clear;
     QByteArray attachment;
+    QString character;
+    QImage portrait;
+    bool composing = false;
 };

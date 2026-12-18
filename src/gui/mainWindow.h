@@ -16,6 +16,7 @@
 #include "drivers/resourceLoader.h"
 #include "utils/platformWindowManager.h"
 class SessionAdapter;
+class ChatBox;
 
 class mainWindow : public QMainWindow, public Ui::mainWindow {
     Q_OBJECT
@@ -38,7 +39,8 @@ class mainWindow : public QMainWindow, public Ui::mainWindow {
     void aboutAuthor();
 
   private:
-    void loadStyleSheet();
+    ChatBox* chat = nullptr;
+    void updatePortrait();
 
     void loadModels();
     void setupTray();

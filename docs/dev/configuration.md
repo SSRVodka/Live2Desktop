@@ -85,6 +85,12 @@ Each service can name an environment variable in `credential_env`. Resolve it wh
 
 Package the default settings from source. Builds and upgrades leave the per-user document untouched.
 
+## Appearance
+
+The desktop stores theme choices, imported themes and chat geometry in `appearance.ini` beside the user settings file. They apply independently of agent and speech settings. The initial theme is Dark. Open **Appearance** from the tray or the chat menu to switch themes, import JSON or export the current theme.
+
+An exported file contains a `name` of up to 48 characters, `radius` from 0 to 24, `fontSize` from 12 to 22 and a `colors` object. Specify every color in `#RRGGBB` form. The color keys are `background`, `surface`, `text`, `secondaryText`, `accent`, `userBubble`, `assistantBubble`, `border` and `error`. Choose a distinct name when editing a built-in theme. Light and Dark are reserved. Importing an existing custom name updates that theme. A malformed file leaves the current theme in place.
+
 ## Delivery checks
 
 - Start with no settings file and verify that the avatar and editor work without starting any service.

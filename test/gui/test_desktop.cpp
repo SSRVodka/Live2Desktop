@@ -1,5 +1,6 @@
 #include "gui/animeWidget.h"
 #include "gui/chatBox.h"
+#include "gui/theme.h"
 #include "gui/configDialog.h"
 #include "modules/sessionAdapter.h"
 #include "config/jsonFile.h"
@@ -141,6 +142,9 @@ int main(int argc, char** argv) {
         QTest::mouseClick(&widget, Qt::LeftButton);
         widget.setExpression("speaking");
         widget.setLipSync(0.3f);
+#ifdef Q_OS_LINUX
+        ThemeManager::instance().select(i ? "Dark" : "Light");
+#endif
         widget.resize(480, 340);
         QTest::qWait(120);
         CHECK(widget.switchModel("Hiyori"));

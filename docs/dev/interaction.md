@@ -79,7 +79,7 @@ Each conversation uses one backend. These profiles illustrate possible backend f
 3. **Observe.** Map provider callbacks to correlated message, tool, stream and run events. Expose enough state to rebuild a view without copying the backend's private context into the controller.
 4. **Cancel or close.** Invalidate local operations immediately, request remote cancellation where available and detach on close. Selecting another backend starts a new conversation.
 
-[SessionAdapter](../../src/modules/sessionAdapter.cpp) implements the desktop backend and service callbacks. The built-in chat loop keeps history in memory and runs MCP tools on a worker. [RemoteAgent](../../libraries/interaction/include/interaction/remote_agent.h) passes the conversation ID and current input to a host transport. It can accept a restored view without replaying tools. Only the selected backend may continue a tool turn. Reopening chat reads a snapshot. Switching avatar models preserves the active run, tool calls and audio position.
+[BuiltinAgent](../../src/modules/chat/builtinAgent.cpp) implements the desktop backend. [SessionAdapter](../../src/modules/sessionAdapter.cpp) connects the session to audio services and the GUI. An embedding host can supply an external backend that outlives the adapter. The built-in chat loop keeps history in memory and runs MCP tools on a worker. [RemoteAgent](../../libraries/interaction/include/interaction/remote_agent.h) passes the conversation ID and current input to a host transport. It can accept a restored view without replaying tools. Only the selected backend may continue a tool turn. Reopening chat reads a snapshot. Switching avatar models preserves the active run, tool calls and audio position.
 
 Consider [LangGraph persistence](https://docs.langchain.com/oss/python/langgraph/persistence) behind this interface if conversations need durable checkpoints or resumption after a crash. The desktop stays independent of the backend's memory format.
 
@@ -139,7 +139,7 @@ The session identifies the source. Each modality starts at sequence zero within 
 
 - Accept an event only for the current operation and a legal phase. Drop duplicates. A gap fails the operation. Never replay speech or tool effects from a snapshot.
 - Track generation, capture, synthesis and playback separately. A run can finish before playback drains. Segment two can be synthesizing while segment one plays.
-- On interruption invalidate the old run and speech IDs first. Cancel pending work, discard queued audio and reset lip sync. Start the microphone once local output has stopped. A fresh capture does not wait for a remote cancellation acknowledgment.
+- Check capture support before interrupting a turn from chat or the hotkey. On interruption invalidate the old run and speech IDs first. Cancel pending work, discard queued audio and reset lip sync. Start the microphone once local output has stopped. A fresh capture does not wait for a remote cancellation acknowledgment.
 - Preserve completed conversation history. The desktop discards the unfinished turn. External effects of a running tool can persist. Never retry tools automatically after cancellation.
 
 ```mermaid

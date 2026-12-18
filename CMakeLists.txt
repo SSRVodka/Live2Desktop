@@ -126,8 +126,6 @@ add_subdirectory(${PROJECT_SOURCE_DIR}/thirdParty/mcp.cpp)
 set(FORM_SRC
   ui/mainWindow.ui
   ui/configDialog.ui
-  ui/chatBox.ui
-  ui/popup.ui
 )
 
 set(QCC_QRC
@@ -139,7 +137,7 @@ set(MOC_HEADERS
   src/gui/configDialog.h
   src/gui/mainWindow.h
   src/gui/chatBox.h
-  src/gui/messagebubble.h
+  src/gui/theme.h
 )
 
 set(MAIN_SRC
@@ -158,8 +156,8 @@ set(MAIN_SRC
   src/gui/configDialog.cpp
   src/gui/mainWindow.cpp
   src/gui/chatBox.cpp
-  src/gui/messagebubble.cpp
-  src/gui/popup.cpp
+  src/gui/theme.cpp
+  src/gui/transcript.cpp
 )
 set(MAIN_HEADERS
   src/drivers/allocator.h
@@ -171,7 +169,6 @@ set(MAIN_HEADERS
   src/drivers/wavFileHandler.h
   src/drivers/tools.h
 
-  src/gui/popup.h
 )
 
 set_target_properties(desktop PROPERTIES AUTOMOC ON AUTOUIC ON

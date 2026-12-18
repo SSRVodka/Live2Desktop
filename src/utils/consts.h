@@ -35,15 +35,6 @@
 
 #define IDLE_SUFFIX " (idle)"
 
-/* --- Toast Bar Parameters --- */
-
-/* Unit: Millisecond */
-const int defaultDuration = 2000;
-const int scrollInDuration = 300;
-const int scrollOutDuration = 300;
-const int popupHeight = 60;
-const double maxOpacity = 1.0;
-
 /* --- Model Audio Parameters --- */
 
 const float        LIP_SYNC_RMS_WEIGHT = 6.4;

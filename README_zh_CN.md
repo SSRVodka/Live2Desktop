@@ -21,6 +21,8 @@ cmake --build build --config Release --target Live2Desktop --parallel 4
 2. 打开 **Service settings**，复制[配置示例](docs/dev/configuration.md#settings-schema)，填入服务地址和模型名称，删除不需要的服务。需要密钥时，在 `credential_env` 中填写存放密钥的环境变量名。保存并重启。
 3. 打开 **Chat**，输入消息，或点击 **Record** 录音，再点击 **Stop** 发送。启用图片输入后，按 `Ctrl+O` 添加图片。输入 `/say 你好` 试听语音，输入 `/clear` 清空对话。
 
+按 Enter 发送消息，按 Shift+Enter 换行。通过 **Chat options → Appearance** 切换深色或浅色主题。要自定义主题，先导出主题，修改 JSON 文件中的名称和颜色，再导入。参阅[主题配置](docs/dev/configuration.md#appearance)。
+
 ## 单独使用交互库
 
 交互库使用 C++17，无需 Qt 或 Live2D。构建静态库时，将 `BUILD_SHARED_LIBS` 设为 `OFF`。

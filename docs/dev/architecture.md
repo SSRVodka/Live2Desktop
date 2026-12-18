@@ -138,13 +138,19 @@ The [C API](../../libraries/interaction/include/interaction/interaction.h) suppo
 
 The desktop uses Qt 5.15, Cubism Native 5-r.5, stb for textures, nlohmann/json for settings and protocol codecs, and mcp.cpp for tools. MCP carries its own HTTP header. Speech runs through [service endpoints](speech.md) and in-memory conversion. The desktop bundles no inference model, external converter or separate downloader.
 
-For a Linux package use `cmake --install build --component Desktop --prefix pack/usr`. The install rules select current targets, resources, shaders and the clean settings template. Test packaging from a recursive checkout with an empty build directory.
+Linux shared desktop builds use the same relative library lookup paths before and after installation. The executable searches `$ORIGIN/../lib` and project libraries search `$ORIGIN`. For a Linux package use `cmake --install build --component Desktop --prefix pack/usr`. The install rules select current targets, resources, shaders and the clean settings template. Test packaging from a recursive checkout with an empty build directory.
 
 ## Current implementation
 
 `interaction` owns session and audio processing. `application_core` retains the WAV reader for Cubism motion assets. `SessionServices` describes the operations the controller can request. `desktop` supplies Qt adapters for network, audio, workers, windows and input. `settings` converts files to C++ values. Keep Qt, Cubism and provider types out of the controller and its public interfaces.
 
-`main` owns the instance lock, catalog, service adapter and main window in that order. The adapter owns one in-memory `Session` for the lifetime of the app. The chat dialog subscribes to changes and rebuilds its view from the session when reopened. Changing the avatar preserves the agent configuration, conversation and outstanding operations.
+`main` owns the instance lock, catalog, service adapter and main window in that order. The adapter owns one in-memory `Session` for the lifetime of the app. The tray opens one non-modal chat window. Hiding it preserves the draft and the selected character. Changing the avatar preserves the agent configuration, conversation and outstanding operations.
+
+### Chat presentation
+
+The desktop uses Qt 5 Widgets. [ChatBox](../../src/gui/chatBox.cpp) handles composition and presents activity, speech and service errors separately from the conversation. [ChatModel and BubbleDelegate](../../src/gui/transcript.cpp) present the backend snapshot and the current response. Completed messages retain their timestamps. When a stream ends the model replaces its provisional row in place. Cancellation removes the unfinished suffix. Readers who scroll up stay at their current position.
+
+The chat window starts at 420 by 720 logical pixels where space permits. Qt restores its geometry independently of the avatar, subject to compositor policy. The [theme manager](../../src/gui/theme.cpp) applies a palette and widget styling to application controls. The delegate uses the same [theme values](configuration.md#appearance) for transcript painting. The OpenGL surface retains its transparent background.
 
 ### Session protocol
 

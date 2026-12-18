@@ -2,7 +2,7 @@
 #include <QtCore/QPoint>
 #include <QtCore/QSize>
 #include <QTimer>
-#include <QFile>
+#include "gui/theme.h"
 #include <QtWidgets/QMenu>
 #include <QtWidgets/QMessageBox>
 #include <QtGui/QMouseEvent>
@@ -33,16 +33,22 @@ mainWindow::mainWindow(ModelCatalog& catalog, SessionAdapter& adapter)
     animeWidget->initialModel(catalog.current);
     setupTray();
 
-    loadStyleSheet();
-
     if (!adapter.toolsReady())
         systemTray->showMessage(appName, tr("MCP initialization failed"), QSystemTrayIcon::Warning);
     connect(&adapter, &SessionAdapter::stateChanged, this, [this] {
         switch (this->adapter.session.state().activity()) {
-        case Activity::Listening: animeWidget->setExpression("listening"); break;
-        case Activity::Thinking: animeWidget->setExpression("thinking"); break;
-        case Activity::Speaking: animeWidget->setExpression("speaking"); break;
-        case Activity::Idle: animeWidget->setExpression("idle"); break;
+        case Activity::Listening:
+            animeWidget->setExpression("listening");
+            break;
+        case Activity::Thinking:
+            animeWidget->setExpression("thinking");
+            break;
+        case Activity::Speaking:
+            animeWidget->setExpression("speaking");
+            break;
+        case Activity::Idle:
+            animeWidget->setExpression("idle");
+            break;
         }
     });
     connect(&adapter, &SessionAdapter::playbackAmplitude, animeWidget, &AnimeWidget::setLipSync);
@@ -104,6 +110,7 @@ void mainWindow::setupTray() {
     mainMenu->addAction(geoEditAction);
     mainMenu->addAction(settingsAction);
     mainMenu->addAction(tr("Service settings"), this, [this] { settings::edit(this); });
+    ThemeManager::instance().addMenu(mainMenu);
     mainMenu->addAction(chatAction);
     mainMenu->addMenu(switchMenu);
     mainMenu->addSeparator();
@@ -122,8 +129,13 @@ void mainWindow::exitApp() {
 
 void mainWindow::switchClicked(QAction* curAct) {
     const auto name = curAct->text().toStdString();
-    if (animeWidget->switchModel(name, [&] { return catalog.select(name); }))
+    if (animeWidget->switchModel(name, [&] { return catalog.select(name); })) {
+        if (chat) {
+            chat->setCharacter(curAct->text());
+            QTimer::singleShot(90, this, &mainWindow::updatePortrait);
+        }
         return;
+    }
     for (auto* action : modelList)
         action->setChecked(action->text().toStdString() == catalog.current);
     QMessageBox::warning(this, appName, tr("Failed to select or save the requested model."));
@@ -138,8 +150,16 @@ void mainWindow::config() {
 }
 
 void mainWindow::chatBegin() {
-    ChatBox chatBox(adapter, this);
-    chatBox.exec();
+    if (!chat)
+        chat = new ChatBox(adapter, this);
+    updatePortrait();
+    chat->show();
+    chat->raise();
+    chat->activateWindow();
+}
+
+void mainWindow::updatePortrait() {
+    chat->setCharacter(QString::fromStdString(catalog.current), animeWidget->grabFramebuffer());
 }
 
 void mainWindow::keyPressEvent(QKeyEvent* event) {
@@ -153,18 +173,6 @@ void mainWindow::closeEvent(QCloseEvent* e) {
     stdLogger.Info("App exited normally.");
     e->ignore();
     exitApp();
-}
-
-void mainWindow::loadStyleSheet() {
-    QFile file(":/style.qss");
-    if (file.open(QFile::ReadOnly)) {
-        QString styleSheet = QLatin1String(file.readAll());
-        this->setStyleSheet(styleSheet);
-        file.close();
-    } else {
-        QSystemTrayIcon::MessageIcon msgIcon = QSystemTrayIcon::MessageIcon::Warning;
-        this->systemTray->showMessage(appName, tr("Failed to load page style sheet."), msgIcon, 5000);
-    }
 }
 
 void mainWindow::aboutAuthor() {
