@@ -10,6 +10,7 @@ class AnimeWidget : public QOpenGLWidget {
 public:
     explicit AnimeWidget(QWidget* parent = nullptr);
     ~AnimeWidget() override;
+    void initialModel(const std::string& name) { selected = name; }
     bool switchModel(const std::string& name);
     bool startLipSync(const std::string& filePath);
     void stopLipSync() { speech = {}; }
@@ -26,6 +27,7 @@ protected:
 
 private:
     void cleanup();
+    std::string selected;
     QElapsedTimer clock;
     WavFileHandler speech;
     std::unique_ptr<AvatarEngine> engine;

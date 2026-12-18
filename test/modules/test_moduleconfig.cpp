@@ -1,25 +1,27 @@
-#include <QtWidgets/QApplication>
+#include "config/module_config.h"
+#include "config/jsonFile.h"
+#include "drivers/resourceLoader.h"
+#include <QTemporaryDir>
 #include <iostream>
 
-#include "config/module_config.h"
-#include "utils/consts.h"
-
-int main(int argc, char *argv[]) {
-    QApplication app(argc, argv);
-    chdir(QCoreApplication::applicationDirPath().toStdString().c_str());
-    ModuleConfigManager *manager = ModuleConfigManager::get_instance(MODULE_CONFIG_FILE_PATH);
-    try {
-        if (!manager->load()) {
-            throw new std::runtime_error("failed to load module configurations");
-        }
-        std::cout << "Loaded module configuration successfully.\n";
-        auto enabledServers = manager->get_enabled_mcp_backend_servers();
-        std::cout << "Enabled servers:\n";
-        for (const auto& [name, serverConfig] : enabledServers) {
-            std::cout << " - " << name << ": " << serverConfig.command << "\n";
-        }
-    } catch (const std::exception& ex) {
-        std::cerr << "Error: " << ex.what() << "\n";
-    }
+int main() {
+    QTemporaryDir dir;
+    const auto file = dir.filePath("test.json").toStdString();
+    auto data = nlohmann::json::parse(R"({
+        "stt":{}, "tts":{}, "llm":{}, "mcp":{"enable":false},
+        "mcpServers":{"example":{"enabled":false}}, "unknown":17,
+        "model":["a","猫"], "systemtray":"tray.png"
+    })");
+    qputenv("LLM_API_KEY", "test-only");
+    ModuleConfig settings;
+    ModelCatalog catalog;
+    if (!writeJson(file, data) || !settings.load(file) || settings.llm.api_key != "test-only" ||
+        !catalog.load(file) || catalog.select("absent") || !catalog.select("猫")) return 1;
+    data["userdata"]["current"] = "猫";
+    if (readJson(file) != data) return 2;
+    data["llm"]["api_key"] = "explicit";
+    if (!writeJson(file, data) || !settings.load(file) || settings.llm.api_key != "explicit") return 3;
+    if (!writeJson(file, nullptr) || settings.load(file) || settings.llm.api_key != "explicit" ||
+        catalog.select("a") || catalog.current != "猫" || !readJson(file).is_null()) return 4;
     return 0;
 }

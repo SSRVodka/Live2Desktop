@@ -11,7 +11,8 @@
 #include <QtGui/QMouseEvent>
 #include <QtGui/QWindow>
 
-#include <mcp.cpp/include/mcp_sse_client.h>
+#include "modules/chat/mcpRuntime.h"
+using nlohmann::json;
 
 #include "config/module_config.h"
 
@@ -34,8 +35,8 @@
 #define HIDE_POPUP setWindowFlags(windowFlags() | Qt::Tool); show();
 
 
-mainWindow::mainWindow(QApplication* mapp)
-    : QMainWindow(nullptr), app(mapp),
+mainWindow::mainWindow(ModelCatalog& catalog, QApplication* mapp)
+    : QMainWindow(nullptr), app(mapp), catalog(catalog),
       systemTray(new QSystemTrayIcon(this)),
       platformHelper(nullptr),
       m_geometryRestored(false) {
@@ -52,6 +53,7 @@ mainWindow::mainWindow(QApplication* mapp)
     platformHelper->setAppClass(appName);
     setupPlatformWindowFlags();
 
+    animeWidget->initialModel(catalog.current);
     setupTray();
 
     loadSettings();
@@ -76,17 +78,11 @@ mainWindow::~mainWindow() {
 }
 
 void mainWindow::loadModels() {
-    auto ms = resourceLoader::get_instance().getModelList();
-    auto cm = resourceLoader::get_instance().getCurrentModelName();
-    bool find = true;
-    for(uint32_t i = 0; i < ms.length(); i++) {
-        QAction* tmpModel = new QAction(ms[i], switchActionGroup);
-        tmpModel->setCheckable(true);
-        if(find && cm.compare(ms[i]) == 0) {
-            tmpModel->setChecked(true);
-            find = false;
-        }
-        modelList.push_back(std::move(tmpModel));
+    for (const auto& name : catalog.models) {
+        auto* action = new QAction(QString::fromStdString(name), switchActionGroup);
+        action->setCheckable(true);
+        action->setChecked(name == catalog.current);
+        modelList.push_back(action);
     }
 }
 
@@ -132,27 +128,25 @@ void mainWindow::setupTray() {
     mainMenu->addAction(aboutAction);
     mainMenu->addAction(exitAction);
 
-    systemTray->setIcon(QIcon(resourceLoader::get_instance().getTrayIconPath()));
+    systemTray->setIcon(QIcon(QString::fromStdString(catalog.trayIcon)));
     systemTray->setToolTip(appName);
     systemTray->show();
     systemTray->setContextMenu(mainMenu);
 }
 
 void mainWindow::exitApp() {
-    resourceLoader::get_instance().release();
     app->exit(0);
 }
 
 void mainWindow::switchClicked(QAction* curAct) {
-    const int index = modelList.indexOf(curAct);
-    auto& catalog = resourceLoader::get_instance();
-    if (index >= 0 && animeWidget->switchModel(modelList[index]->text().toStdString())) {
-        catalog.setCurrentModel(index);
-        return;
+    const auto name = curAct->text().toStdString();
+    if (animeWidget->switchModel(name)) {
+        if (catalog.select(name)) return;
+        animeWidget->switchModel(catalog.current);
     }
-    if (auto* previous = modelList.value(catalog.getCurrentModelIndex()))
-        previous->setChecked(true);
-    QMessageBox::warning(this, appName, tr("Failed to load the selected model."));
+    for (auto* action : modelList)
+        action->setChecked(action->text().toStdString() == catalog.current);
+    QMessageBox::warning(this, appName, tr("Failed to select or save the requested model."));
 }
 
 void mainWindow::geoEditMode(bool enter) {
@@ -168,7 +162,7 @@ void mainWindow::config() {
     PREPARE_FOR_POPUP;
     ConfigDialog dialog(0);
     dialog.setCurrentModel(
-        resourceLoader::get_instance().getCurrentModelName()
+        QString::fromStdString(catalog.current)
     );
     int res = dialog.exec();
     HIDE_POPUP;
@@ -205,7 +199,6 @@ void mainWindow::keyPressEvent(QKeyEvent *event) {
 }
 
 void mainWindow::closeEvent(QCloseEvent* e) {
-    resourceLoader::get_instance().release();
     stdLogger.Info("App exited normally.");
     this->app->exit(0);
 }
@@ -230,15 +223,6 @@ void mainWindow::writeSettings() {
         platformHelper->saveGeometryToSettings("SSRVodka Inc.", appName, "geometry", this);
     }
 
-    module_config_manager->set_asr_params(this->stt_params);
-    module_config_manager->set_tts_params(this->tts_params);
-    if (module_config_manager->save()) {
-        stdLogger.Info("Module configurations saved");
-    } else {
-        stdLogger.Exception("Failed to save module configurations");
-    }
-
-    // TODO: MCP Config
 }
 
 void mainWindow::loadSettings() {
@@ -247,25 +231,11 @@ void mainWindow::loadSettings() {
     } else {
         platformHelper->restoreGeometryFromSettings("SSRVodka Inc.", appName, "geometry", this);
     }
-    QSystemTrayIcon::MessageIcon msgIcon = QSystemTrayIcon::MessageIcon::Warning;
-    std::string loadMsg;
-    // load from config
-    module_config_manager = ModuleConfigManager::get_instance(MODULE_CONFIG_FILE_PATH);
-    if (module_config_manager->load()) {
-        this->stt_params = module_config_manager->get_asr_params();
-        loadMsg = "load STT model (local inference): " + this->stt_params.model;
-        stdLogger.Info(loadMsg);
-        this->tts_params = module_config_manager->get_tts_params();
-        loadMsg = "load TTS model service ep: " + this->tts_params.server_url;
-        stdLogger.Info(loadMsg);
-    } else {
-        stdLogger.Exception("Failed to load module configurations");
-        this->systemTray->showMessage(
-            appName,
-            tr("Failed to load module configurations"),
-            msgIcon, 5000
-        );
-    }
+    if (!settings.load(MODULE_CONFIG_FILE_PATH))
+        systemTray->showMessage(appName, tr("Failed to load module settings"), QSystemTrayIcon::Warning);
+    stt_params.model = settings.model;
+    stt_params.language = settings.language;
+    tts_params = settings.tts;
 }
 
 void mainWindow::loadStyleSheet() {
@@ -285,22 +255,9 @@ void mainWindow::loadStyleSheet() {
 }
 
 void mainWindow::initMCPServers() {
-    if (!this->module_config_manager->is_mcp_enabled()) {
-        stdLogger.Debug("mcp disabled. Skipped initializing mcp servers");
-        return;
-    }
-    if (!this->module_config_manager->start_enabled_mcp_servers()) {
-        stdLogger.Exception("failed to start mcp servers. mcp will be disabled");
-        // 有必要提示用户
-        QMessageBox::warning(this, "ModuleConfigManager",
-            tr("failed to start mcp servers. mcp will be disabled"));
-    }
-
-    // 委托停止并回收 MCP servers
-    auto mcm_instance = this->module_config_manager;
-    Cleaner::instance().register_cleanup([mcm_instance]() {
-        mcm_instance->deinit();
-    });
+    mcp = std::make_unique<McpRuntime>();
+    if (!mcp->start(settings))
+        systemTray->showMessage(appName, tr("MCP initialization failed"), QSystemTrayIcon::Warning);
 }
 
 QJsonArray mainWindow::mcpTools2OAIFormatQJsonArray(std::vector<mcp::tool> vtools) {
@@ -339,7 +296,7 @@ void mainWindow::initClients() {
 
     stdLogger.Debug("initializing chat client...");
     Chat::Client::chat_params_t cp;
-    LLMConfig llm_config = this->module_config_manager->get_llm_config();
+    LLMConfig llm_config = settings.llm;
     std::string chat_url = llm_config.base_url + "/v1/chat/completions";
     cp.server_url = chat_url.data();
     cp.api_key = llm_config.api_key.data();
@@ -350,50 +307,7 @@ void mainWindow::initClients() {
     this->chat_client->setTimeout(120000);
     this->chat_client->setUseStream(llm_config.stream);
 
-    // MCP config (tools calling config)
-    while (this->module_config_manager->is_mcp_enabled()) {
-        stdLogger.Debug("initializing mcp client...");
-        std::string mcp_host;
-        int mcp_port;
-        std::tie<std::string, int>(mcp_host, mcp_port) = this->module_config_manager->get_mcp_server_info();
-        this->mcp_client = new mcp::sse_client(mcp_host, mcp_port);
-
-        bool mcp_client_init_succ = false;
-        int mcp_client_retry_cnt = 0;
-
-        while (++mcp_client_retry_cnt <= MCP_SSE_CLIENT_MAX_RETRY_TIMES) {
-            mcp_client_init_succ = this->mcp_client->initialize(appName "SSE MCP Client", mcp::MCP_VERSION);
-            if (!mcp_client_init_succ) continue;
-            // ping server
-            if (!this->mcp_client->ping()) {
-                stdLogger.Warning("failed to ping mcp frontend server: retry");
-            }
-            if (mcp_client_init_succ) break;
-        }
-
-        if (!mcp_client_init_succ) {
-            stdLogger.Exception("failed to initialize mcp sse client / ping mcp server. Will not use tools");
-            break;
-        }
-
-        // 委托回收 MCP client、断开连接（不放在析构函数中，一是耗时，而是退出时一定要执行的安全性）
-        auto temp_mcp_client = this->mcp_client;
-        // 注意 ModuleConfigManager 是单例模式
-        auto mcm_instance = this->module_config_manager;
-        Cleaner::instance().register_cleanup([temp_mcp_client, mcm_instance]() {
-            if (mcm_instance->is_mcp_enabled() && temp_mcp_client) {
-                // 析构以断开连接
-                delete temp_mcp_client;
-            }
-        });
-        
-        auto vtools = this->mcp_client->get_tools();
-        QJsonArray qtools = this->mcpTools2OAIFormatQJsonArray(vtools);
-        this->chat_client->setTools(qtools);
-        
-        // do while(0)
-        break;
-    }
+    chat_client->setTools(mcpTools2OAIFormatQJsonArray(mcp->tools()));
 
     connect(this->audio_handler, SIGNAL(stt_reply(bool,QString)),
         this, SLOT(recv_stt_reply(bool, QString)));
@@ -543,13 +457,8 @@ void mainWindow::callingTools(const QJsonArray &tool_calls) {
             if (args_encoded.isEmpty()) {
                 throw std::runtime_error("unsupported tool arguments format");
             }
-            // re-decoded to mcp::json
-            json tool_args_fin = json::parse(args_encoded.toStdString());
-            json result = this->mcp_client->call_tool(tool_name.toStdString(), tool_args_fin);
-            auto content = result.value("content", mcp::json::array());
-            std::string content_str = content.dump();
-            // write to history
-            this->chat_client->addToolMessage(tool_call_id, QString::fromStdString(content_str));
+            auto result = mcp->call(tool_name.toStdString(), args_encoded.toStdString());
+            chat_client->addToolMessage(tool_call_id, QString::fromStdString(result));
         } catch (std::exception &ex) {
             QString msg = QString::asprintf("Error when calling tool: '%s'. Reason: '%s'",
                 tool_name.toStdString().data(), ex.what());

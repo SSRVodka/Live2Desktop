@@ -1,0 +1,12 @@
+# Seed writable resources only on first use. Shader updates are versioned with the SDK.
+file(MAKE_DIRECTORY "${destination}/config")
+if(NOT EXISTS "${destination}/config/module_config.json")
+    configure_file("${template}" "${destination}/config/module_config.json" COPYONLY)
+endif()
+file(COPY "${resources}/" DESTINATION "${destination}/Resources" PATTERN "*.json" EXCLUDE)
+file(GLOB_RECURSE metadata RELATIVE "${resources}" "${resources}/*.json")
+foreach(entry IN LISTS metadata)
+    if(NOT EXISTS "${destination}/Resources/${entry}")
+        configure_file("${resources}/${entry}" "${destination}/Resources/${entry}" COPYONLY)
+    endif()
+endforeach()

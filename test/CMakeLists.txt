@@ -180,6 +180,7 @@ target_sources(test_moduleconfig
     PRIVATE
     ${CMAKE_SOURCE_DIR}/test/modules/test_moduleconfig.cpp
     ${CMAKE_SOURCE_DIR}/src/config/module_config.cpp
+    ${CMAKE_SOURCE_DIR}/src/drivers/resourceLoader.cpp
 )
 target_include_directories(test_moduleconfig
     PRIVATE

@@ -1,3 +1,4 @@
+#include <nlohmann/json.hpp>
 /**
  * @file configDialog.h
  * @brief Configurations dialog for the application.
@@ -16,7 +17,7 @@ class ConfigDialog : public QDialog, public Ui::configDialog {
     Q_OBJECT
 public:
     ConfigDialog(QWidget* parent = nullptr);
-    ~ConfigDialog();
+
 
 public slots:
     void setCurrentModel(const QString& modelName);
@@ -28,19 +29,11 @@ private slots:
     void on_motionRmBtn_clicked();
 
 private:
-    void reload();
-    void saveConfig();
-
-    bool parseExpressions(void* fref, void* exprNode);
-    bool parseMotions(void* fref, void* motionNode);
-
-    void addExpression(const char* fn);
-    void addMotion(const char* fn, bool idle);
-
-    void rmExpression(const char* fn);
-    void rmMotion(const char* fn, bool idle);
-
-    QString curResDir;
-    QString curConfigFn;
-    void* jsonRoot;
+    void addFiles(bool expressions);
+    void removeFiles(bool expressions);
+    void refresh();
+    void save(nlohmann::json next);
+    QString directory;
+    std::string path;
+    nlohmann::json document;
 };

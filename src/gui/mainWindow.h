@@ -32,8 +32,9 @@ class client;
 class tool;
 };
 
-class MCPConfig;
-class ModuleConfigManager;
+#include "config/module_config.h"
+#include "drivers/resourceLoader.h"
+class McpRuntime;
 class PlatformWindowManager;
 
 class mainWindow : public QMainWindow, public Ui::mainWindow {
@@ -41,7 +42,7 @@ class mainWindow : public QMainWindow, public Ui::mainWindow {
     friend class ChatBox;
 public:
 
-    mainWindow(QApplication* mapp = nullptr);
+    mainWindow(ModelCatalog& catalog, QApplication* mapp = nullptr);
     ~mainWindow();
 
 protected:
@@ -109,7 +110,8 @@ private:
     QApplication* app;
 
     // configurations
-    ModuleConfigManager *module_config_manager;
+    ModelCatalog& catalog;
+    ModuleConfig settings;
     ASRHandler::asr_params stt_params;
     TTS::tts_params_t tts_params;
 
@@ -123,7 +125,7 @@ private:
     bool is_receiving;
 
     // tool calling & MCP utilities
-    mcp::client *mcp_client;
+    std::unique_ptr<McpRuntime> mcp;
 
     // global hotkey
     GlobalHotKeyHandler *hotkey_handler;

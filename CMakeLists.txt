@@ -154,6 +154,7 @@ set(MOC_HEADERS
 
 set(MAIN_SRC
   src/main.cpp
+  src/modules/chat/mcpRuntime.cpp
 
   icon.rc
 
@@ -228,7 +229,9 @@ target_link_libraries(${APP_NAME}
 add_custom_command(
   TARGET ${APP_NAME}
   POST_BUILD
-  COMMAND ${CMAKE_COMMAND} -E copy_directory ${RES_PATH} $<TARGET_FILE_DIR:${APP_NAME}>/Resources
+  COMMAND ${CMAKE_COMMAND} "-Ddestination=$<TARGET_FILE_DIR:${APP_NAME}>"
+      "-Dtemplate=${PROJECT_SOURCE_DIR}/config/module_config.json" "-Dresources=${RES_PATH}"
+      -P "${PROJECT_SOURCE_DIR}/cmake/stage.cmake"
   COMMAND ${CMAKE_COMMAND} -E copy_directory ${PROJECT_SHADER_PATH} $<TARGET_FILE_DIR:${APP_NAME}>/ProjectShaders
   COMMAND ${CMAKE_COMMAND} -E copy_directory ${FRAMEWORK_SHADER_PATH} $<TARGET_FILE_DIR:${APP_NAME}>/FrameworkShaders
   COMMENT "Copying resources (Live2D assets, framework shaders, project shaders) to destination"
@@ -251,32 +254,6 @@ target_sources(${APP_NAME}
   src/config/module_config.cpp
   src/config/module_config.h
 )
-
-# move configurations to destination
-if (${OS} STREQUAL "windows")
-  # Use build type directory on Windows
-  if (CMAKE_BUILD_TYPE STREQUAL "Debug" OR "$<CONFIG>" STREQUAL "Debug")
-    set(FINAL_CONFIG_DIR ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/Debug/config)
-  elseif (CMAKE_BUILD_TYPE STREQUAL "Release" OR "$<CONFIG>" STREQUAL "Release")
-    set(FINAL_CONFIG_DIR ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/Release/config)
-  else()
-    set(FINAL_CONFIG_DIR ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/config)
-  endif()
-else()
-  set(FINAL_CONFIG_DIR ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/config)
-endif()
-
-file(MAKE_DIRECTORY ${FINAL_CONFIG_DIR})
-
-add_custom_command(
-    TARGET ${APP_NAME}
-    POST_BUILD
-    COMMAND
-        ${CMAKE_COMMAND} -E
-            copy ${PROJECT_SOURCE_DIR}/config/module_config.json ${FINAL_CONFIG_DIR}/module_config.json
-    COMMENT "Copying configuration template module_config.json to destination"
-)
-
 
 # -------------- Build Tests --------------
 

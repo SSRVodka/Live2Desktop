@@ -1,47 +1,15 @@
-/**
- * @file resourceLoader.h
- * @brief A source file defining the resouce loader of the application.
- * 
- * @author SSRVodka
- * @date   Feb 12, 2024
- */
-
 #pragma once
-
-#include <QtCore/QString>
-
+#include <string>
+#include <vector>
 #include "utils/consts.h"
 
-class resourceLoader {
-public:
-    static resourceLoader& get_instance() {
-        static resourceLoader ins;
-        return ins;
-    }
-    bool initialize();
-    void release();
+struct ModelCatalog {
+    std::vector<std::string> models;
+    std::string current;
+    std::string trayIcon;
 
-    const QVector<QString>& getModelList();
-    QString                 getTrayIconPath();
-    QString                 getCurrentModelName();
-    int                     getCurrentModelIndex();
-
-    bool                    setCurrentModel(int idx);
-    
-
+    bool load(const std::string& path = CONFIG_FILE_PATH);
+    bool select(const std::string& name);
 private:
-    QVector<QString>    modelList;
-    
-    QString             trayIconPath;
-
-    QString             currentModelName;
-    int                 currentModelIndex;
-
-    void*               jsonRoot;
-    bool                isInit;
-
-    bool saveConfig(char* new_config);
-
-    resourceLoader() { isInit = false; }
-    ~resourceLoader();
+    std::string configPath;
 };

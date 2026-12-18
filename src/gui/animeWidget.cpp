@@ -1,6 +1,6 @@
 #include "gui/animeWidget.h"
 #include "drivers/cubismEngine.h"
-#include "drivers/resourceLoader.h"
+
 #include "utils/logger.h"
 #include <AppOpenGLWrapper.hpp>
 #include <QMouseEvent>
@@ -28,7 +28,7 @@ void AnimeWidget::initializeGL() {
     APP_CALL_GLFUNC initializeOpenGLFunctions();
     engine = createCubismEngine();
     resizeGL(width(), height());
-    if (!engine->load(resourceLoader::get_instance().getCurrentModelName().toStdString()))
+    if (!engine->load(selected))
         stdLogger.Exception("Failed to load the selected avatar");
     clock.start();
 }
@@ -38,6 +38,7 @@ bool AnimeWidget::switchModel(const std::string& name) {
     makeCurrent();
     const bool loaded = engine->load(name);
     doneCurrent();
+    if (loaded) selected = name;
     return loaded;
 }
 

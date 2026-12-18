@@ -6,7 +6,7 @@
 #include "Motion/CubismPhysicsUpdater.hpp"
 #include "Motion/CubismPoseUpdater.hpp"
 
-#include <fstream>
+#include <nlohmann/json.hpp>
 #include <vector>
 
 #include <Id/CubismIdManager.hpp>
@@ -81,6 +81,14 @@ bool Model::LoadAssets(const char* dir, const char* fileName, int width, int hei
     if(buffer == NULL)
         return false;
     
+    const auto data = nlohmann::json::parse(buffer, buffer + size, nullptr, false);
+    if (!data.is_object() || !data.contains("FileReferences") ||
+        !data["FileReferences"].is_object() || !data["FileReferences"].contains("Moc") ||
+        !data["FileReferences"]["Moc"].is_string() ||
+        !data["FileReferences"].contains("Textures") || !data["FileReferences"]["Textures"].is_array()) {
+        DeleteBuffer(buffer);
+        return false;
+    }
     ICubismModelSetting* setting = new CubismModelSettingJson(buffer, size);
     DeleteBuffer(buffer, path.GetRawString());
 

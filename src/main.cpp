@@ -47,16 +47,12 @@ int main(int argc, char *argv[]) {
     /* ------------ check app singleton END --------------- */
 
 
-    if(resourceLoader::get_instance().initialize() == false) {
+    ModelCatalog catalog;
+    if (!catalog.load()) {
         stdLogger.Exception("Failed to initialize resource loader, app aborted.");
         return 0;
     }
-    /* register global cleaner (singleton) for resourceLoader */
-    Cleaner::instance().register_cleanup([]() {
-        resourceLoader::get_instance().release();
-    });
-
-    mainWindow *win = new mainWindow(qApp);
+    mainWindow *win = new mainWindow(catalog, qApp);
     win->show();
     stdLogger.Info("App starts...");
     int ret = app.exec();
