@@ -1,6 +1,6 @@
 # libagent design
 
-This guide describes the [public headers](../../libraries/agent/include/agent), [desktop integration](architecture.md) and [standalone build](architecture.md#distribution-and-reuse).
+This guide describes the [public headers](../../libraries/agent/include/agent), [desktop integration](architecture.md) and [standalone build](building.md#standalone-build).
 
 ## Purpose
 

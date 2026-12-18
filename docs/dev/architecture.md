@@ -1,6 +1,6 @@
 # Live2Desktop and libagent
 
-[libagent](libagent.md) runs the conversation. Live2Desktop connects it to Qt 5, Live2D and audio devices. See [building and embedding](#distribution-and-reuse) and [desktop settings](configuration.md#current-desktop-build).
+[libagent](libagent.md) runs the conversation. Live2Desktop connects it to Qt 5, Live2D and audio devices. See [build instructions](building.md), [embedding examples](embedding.md) and [desktop settings](configuration.md#current-desktop-build).
 
 ## Background and purpose
 
@@ -98,29 +98,4 @@ Prepare a replacement model before committing the selection. Keep the previous m
 
 ## Distribution and reuse
 
-### Standalone build
-
-Build [libagent](../../libraries/agent) from a checkout with submodules. It requires SQLite 3, libcurl and libyaml development files. The library includes the model loop, MCP client integration, conversation storage, skills, tool execution, audio conversion and [hooks](libagent.md#public-api-and-hooks).
-
-```sh
-cmake -S libraries/agent -B build-lib -DBUILD_SHARED_LIBS=ON
-cmake --build build-lib --config Release
-cmake -E chdir build-lib ctest -C Release --output-on-failure
-cmake --install build-lib --prefix ./install --config Release
-```
-
-For a standalone headless library, pass `-DAGENT_HEADLESS=ON`. The top-level `-DCORE_ONLY=ON` build always excludes capture. Neither build requires screenshot dependencies or includes capture tests. A desktop binary running without an accessible display also disables capture at runtime. Shell availability is independent of display access.
-
-Linux desktop builds detect GIO Unix 2.58+, PipeWire 0.3.50+ and libpng 1.6+ via pkg-config for [Wayland authorization](libagent.md#wayland-authorization). Without these development libraries, portal capture is unavailable. The optional portal test runs on a private D-Bus session with a synthetic video source. It uses Python 3 with PyGObject, the ScreenCast interface XML, PipeWire, WirePlumber and GStreamer’s PipeWire plugin.
-
-On Linux, CMake enables an isolated screenshot test when it finds `xvfb-run` and ImageMagick’s `import`. Run CTest with Xvfb and xauth on the executable search path. On Windows the screenshot test copies a private bitmap and encodes it as PNG. An interactive desktop is required to capture a real screen.
-
-Set `AGENT_AUDIO=OFF` to omit PCM conversion in standalone builds. Consumers use `find_package(agent CONFIG REQUIRED)` and link the `agent` target. Set `CMAKE_PREFIX_PATH` to the install prefix.
-
-The [C consumer](../../libraries/agent/test/consumer.c) checks the ABI version and demonstrates callback and buffer ownership. Release copied answers with `ia_free` and call `ia_close` outside callbacks after detaching producers. The [C++ example](../../libraries/agent/test/runtime.cpp) exercises streams, events, tools and cancellation.
-
-### Desktop packaging
-
-The [desktop build](../../README.md#run-the-desktop-app) uses Qt 5.15, Cubism Native 5-r.5, stb, nlohmann/json and mcp.cpp. Use `cmake --install build --config Release --component Desktop --prefix pack/usr` to package the desktop app. The executable embeds the settings template and creates [personal settings](configuration.md#per-user-storage) on first launch.
-
-On Linux, install the executable in `bin`, shared libraries in `lib`, and `Resources`, `FrameworkShaders` and `ProjectShaders` under `share/Live2Desktop`. The executable searches `$ORIGIN/../lib` and project libraries search `$ORIGIN`. On Windows, the three asset directories sit beside the executable. Keep this layout when moving the installation.
+Live2Desktop uses the same public interfaces as other hosts. The [build guide](building.md) covers desktop packaging and standalone builds. The [embedding guide](embedding.md) shows how to use libagent in another application.

@@ -2,48 +2,94 @@
 
 <img src="logo.png" width="220" alt="Live2Desktop">
 
-[简体中文](README_zh_CN.md)
+[简体中文](README_zh_CN.md) | [Download a release](https://github.com/SSRVodka/Live2Desktop/releases)
 
-Talk to a Live2D desktop character by text or voice. Switch characters while a conversation is in progress, or use libagent in your own app.
+Live2Desktop brings an animated Live2D character to your Windows or Linux desktop. The character works offline. Connect a local or hosted model to chat and share images, then add voice services to talk out loud.
 
-## Run the desktop app
+We wanted a desktop companion that could listen and respond while you work. You can follow a reply as it arrives, watch the character’s lips move in sync with its voice and interrupt it to ask another question. Switch characters without losing your place, or start another chat while a reply finishes in the background.
 
-Install Git, CMake 3.16+, a C++17 compiler, SQLite 3, libcurl and libyaml development files, and Qt 5.15 with Multimedia. Add Qt 5 WebSockets for live transcription. Linux needs Qt 5 D-Bus, X11 and OpenGL development files. On Windows, use MSVC and add `-DBUILD_SHARED_LIBS=OFF` to the configure command.
+## First launch
 
-```sh
-git clone --recurse-submodules https://github.com/SSRVodka/Live2Desktop.git
-cd Live2Desktop
-cmake -S . -B build -DBUILD_TESTING=OFF
-cmake --build build --config Release --target Live2Desktop --parallel 4
+1. Extract the entire release package. Keep the folders together. Run `bin/Live2Desktop.exe` on Windows or `bin/Live2Desktop` on Linux.
+2. Open the system tray menu. Choose **Switch** to pick a character or **Geometry Edit** to move and resize it. Press Enter to finish positioning.
+3. Open **Service settings** to connect your services. The app creates a personal `settings.json` on first launch and shows its location above the editor. Chat, microphone input and spoken replies are off by default.
+
+## Get your first reply
+
+Choose a service that supports **OpenAI-compatible Chat Completions**. You’ll need its full request URL, model ID and any required API key.
+
+In **Service settings**, find `model` inside `agent`. Set `enabled` to `true`, enter the full `endpoint` and put your provider’s model ID in the inner `model` field. This example shows **only the `agent.model` section**.
+
+```json
+{
+  "enabled": true,
+  "endpoint": "http://127.0.0.1:8888/v1/chat/completions",
+  "model": "your-chat-model",
+  "api_key": "",
+  "api_key_env": "",
+  "stream": true,
+  "images": false
+}
 ```
 
-1. Launch `Live2Desktop` in `build/bin` (`build/bin/Release` with Visual Studio). The avatar works offline. Use the tray menu to **Switch** characters or choose **Geometry Edit** to move and resize the window. For long lists, open **Switch → All characters…** to scroll through the full catalog.
-2. Open **Service settings**. Set `enabled` to `true` under `agent.model`, `agent.physical.hearing` (microphone) or `agent.physical.speech` (voice). Replace the sample endpoints, model names and voice with yours. For authentication, set `api_key_env` to an environment variable name or enter `api_key` directly in your personal settings. Direct keys are saved as plain text. Save and restart.
-3. Open **Chat**. Type a message or click **Record** and then **Stop**. With image input enabled, press `Ctrl+O` to attach a picture. Use `/say Hello` to try voice output or `/clear` to clear the conversation.
+Replace the sample address and model ID. Use `https://` for remote services or `wss://` for remote live transcription. Unencrypted connections work only on this computer.
 
-Open **Conversations** at the top left of Chat to switch, rename or delete chats. Press `Ctrl+N` to start a new one. After the first reply, Live2Desktop makes one extra request to your model for a title unless you have already named the chat. Replies continue in the background. Only the selected chat speaks.
+For each service, fill in **one** credential field. Use `api_key_env` for the name of an environment variable available to the app, or `api_key` for the key itself. Direct keys are saved as plain text. Leave both empty if your service needs no key.
 
-Use **Load template** for a full example. **Service settings** shows your [personal settings path](docs/dev/configuration.md#per-user-storage). Set `agent.logging.event_level` to `debug` to trace streaming events in the console.
+After changing service settings, click **Save**, choose **Exit** from the tray and relaunch. Open **Chat**, type a message and press Enter. Shift+Enter adds a new line.
 
-[Shell and screenshot tools](docs/dev/configuration.md#skills-and-tools) are off by default. Once enabled and available, the model can call them directly. Commands use Bash on Linux and Windows PowerShell on Windows. On Wayland, install GIO, PipeWire and libpng development files before building. When screenshots are enabled, choose a monitor once at startup. X11 uses ImageMagick’s `import`. Windows uses built-in capture.
+## Add voice and images
 
-Open **Keyboard shortcuts** in the tray to change the keys for new chats, images and recording, or switch from Enter to Ctrl+Enter to send. Shift+Enter adds a line. With hearing enabled, the default recording shortcut is Ctrl+Shift+R. On Wayland, your desktop assigns the final shortcut through the portal. [Set up the Hyprland binding](docs/dev/hyprland.md#global-recording-shortcut).
+Each feature is optional. You can use different providers for chat, transcription and speech. Enter each service’s credentials in its own section, then save and restart.
 
-Open **Chat options → Appearance** to switch between Dark and Light. To create a custom theme, export one, change its name and colors in the JSON file, then import it. [Theme fields](docs/dev/configuration.md#appearance)
+| To enable | What to change in **Service settings** | How to try it |
+|---|---|---|
+| Image input | Choose a model that accepts images and set `agent.model.images` to `true`. | Press Ctrl+O to attach a PNG or JPEG, then ask about it. |
+| Microphone | Set `agent.physical.hearing.enabled` to `true`. Under `stt`, set `endpoint` (usually ending in `/v1/audio/transcriptions`) and `model`. Start with `mode` set to `recording`. | Allow microphone access. Click **Record**, speak, then click **Stop recording**. With chat enabled, the transcript is sent as your message. |
+| Spoken replies | Set `agent.physical.speech.enabled` to `true`. Under `tts`, set `endpoint` (usually ending in `/v1/audio/speech`), `model` and `voice`. Start with `mode` set to `wav`. | Send `/say Hello` to test playback. Set `auto_speak` under `speech` to `false` for manual playback only. |
 
-## Embed libagent
+<details>
+<summary>Streaming and voice options</summary>
 
-Build the C++17 library without Qt or Live2D. Set `BUILD_SHARED_LIBS=OFF` for a static library. Add `-DAGENT_HEADLESS=ON` to omit screen capture and its dependencies.
+- For live transcription, set `stt.mode` to `realtime` and use your provider’s WebSocket transcription endpoint. Enable `server_vad` only if that service can detect when you finish speaking. The `sse` mode streams transcription results after you finish recording.
+- Set `tts.mode` to match your service’s response. Options are `wav`, `stream_wav` and `pcm` (24 kHz mono, signed 16-bit little-endian).
+- With tools available, speech can wait for the final answer. For phrase-by-phrase speech, enable `stream` and `auto_speak`, disable `agent.tools.history_search.enabled` and leave other tools, skills and MCP off. Your saved conversations remain available.
 
-```sh
-cmake -S libraries/agent -B build-lib -DBUILD_SHARED_LIBS=ON
-cmake --build build-lib --config Release
-cd build-lib
-ctest -C Release --output-on-failure
-```
+</details>
 
-Open an agent with `agent::Agent::open("agent.json")`, call `openSession("main")` and use `submit()` to start a turn. Call `poll()` from your event loop. See how to submit a turn and receive text, images and audio through session callbacks in the [C++ example](libraries/agent/test/runtime.cpp) or [C example](libraries/agent/test/consumer.c).
+## Make it yours
 
-[Apache 2.0 license](LICENSE.txt). Live2D retains copyright in its SDK. The app also uses [stb](https://github.com/nothings/stb), [nlohmann/json](https://github.com/nlohmann/json) and [mcp.cpp](https://github.com/SSRVodka/mcp.cpp).
+- **Conversations** opens your saved chats. Press Ctrl+N for a new one. You can switch, rename or delete chats. An unnamed chat uses one extra model request for its title after the first reply. Only the selected chat speaks.
+- **Keyboard shortcuts** in the tray lets you change the keys for new chats, images, recording and sending. The default recording shortcut is Ctrl+Shift+R. On Wayland, the desktop assigns the key. [Hyprland needs a binding](docs/dev/hyprland.md#global-recording-shortcut).
+- **Appearance** in the tray or chat menu offers Dark and Light. To customize one, export it, change the name and colors in the JSON file, then import it.
+- **Character instructions** go in `agent.prompt.text`. For longer instructions, list files in `agent.prompt.files`, such as `["prompts/character.md"]`. Paths are relative to the settings file.
 
-[Technical documentation](docs/dev/architecture.md) | [libagent API](docs/dev/libagent.md#public-api-and-hooks)
+<details>
+<summary>Skills, tools and privacy</summary>
+
+To install a skill, put its folder under `skills/` beside `settings.json`. For example, a skill named `translator` goes in `skills/translator/SKILL.md`. Restart and type `/translator` followed by your request.
+
+Screen capture and shell commands are off by default. Enable `agent.tools.screenshot.enabled` or `agent.tools.shell.enabled` only if you trust the model and service. The model can call these tools directly. Screenshots can expose private information, and commands run with your account’s permissions.
+
+- **Screenshots** require image input for the model to see them. On Wayland, select a monitor at startup. X11 requires ImageMagick’s `import`. Windows uses built-in capture.
+- **Commands** use Bash on Linux and Windows PowerShell on Windows.
+
+</details>
+
+## If something goes wrong
+
+- **Chat is offline.** Check `agent.model.enabled`, the full endpoint, the model ID and the key. If the provider rejects streaming, try `"stream": false`. If it rejects tools, turn off history search and other tools.
+- **Settings are missing or broken.** **Load template** puts the full example in the editor. You can undo or cancel before saving. Back up personal settings before replacing them.
+
+## Where your files are stored
+
+| Files | Windows | Linux defaults |
+|---|---|---|
+| Settings, themes and shortcuts | `%APPDATA%\Live2Desktop` | `~/.config/Live2Desktop` |
+| Conversations and attachments | `%LOCALAPPDATA%\Live2Desktop` | `~/.local/share/Live2Desktop` |
+
+Linux uses `XDG_CONFIG_HOME` and `XDG_DATA_HOME` when set. Your chosen services receive the content they process, including chat messages, images or voice recordings. Remove API keys before sharing your settings.
+
+[Apache 2.0 license](LICENSE.txt). Live2D retains copyright in its SDK.
+
+[Technical documentation and build instructions](docs/dev/)

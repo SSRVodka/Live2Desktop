@@ -27,7 +27,7 @@ Use the OpenAI Audio API as the baseline HTTP contract for transcription and syn
 | [Transcribe a recording](https://developers.openai.com/api/reference/resources/audio/subresources/transcriptions/methods/create) | `POST /v1/audio/transcriptions` with multipart WAV `file` and `model` | JSON `text` for a completed utterance |
 | [Synthesize a segment](https://developers.openai.com/api/reference/resources/audio/subresources/speech/methods/create) | `POST /v1/audio/speech` with JSON `input`, `model`, `voice` and `response_format: "wav"` | WAV bytes for the output queue. The adapter requests the format selected for playback. |
 
-Treat each configured URL as a complete endpoint. Send recording bytes so the service needs no access to desktop files. Accept short utterances such as “yes” and “好”. Move conversion off the UI thread. Use loopback for local services by default. Remote processing requires explicit configuration, protected transport and access control. Never silently redirect microphone data to another provider.
+Treat each configured URL as a complete endpoint. Send recording bytes so the service needs no access to desktop files. Accept short utterances such as “yes” and “no”. Move conversion off the UI thread. Use loopback for local services by default. Remote processing requires explicit configuration, protected transport and access control. Never silently redirect microphone data to another provider.
 
 ### Optional capabilities
 

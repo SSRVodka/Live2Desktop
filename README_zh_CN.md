@@ -2,50 +2,94 @@
 
 <img src="logo.png" width="220" alt="Live2Desktop">
 
-[English](README.md)
+[English](README.md) | [下载发行版](https://github.com/SSRVodka/Live2Desktop/releases)
 
-通过文字或语音与 Live2D 桌面角色交流。对话过程中可以随时切换角色，也可以在自己的应用中单独使用 libagent。
+Live2Desktop 让 Live2D 角色住在你的 Windows 或 Linux 桌面上。角色可以离线运行。接入自己选择的服务后，你还可以和角色聊天、分享图片，或直接开口交谈。
 
-## 运行桌面应用
+我们希望桌面角色能在你工作时陪你聊天，交流起来也像日常交谈一样自然。你可以一边看回复逐字显示，一边听角色朗读。角色的口型会跟随声音变化，你也可以随时打断朗读继续提问。切换角色时可以继续原来的对话，等待回复时也可以另开一段聊天。
 
-安装 Git、CMake 3.16 或更高版本、C++17 编译器、SQLite 3、libcurl、libyaml 开发文件和带 Multimedia 模块的 Qt 5.15。实时语音转写还需要 Qt 5 WebSockets。Linux 需要 Qt 5 D-Bus、X11 和 OpenGL 开发文件。Windows 请使用 MSVC，并在 CMake 配置命令中添加 `-DBUILD_SHARED_LIBS=OFF`。
+## 首次启动
 
-```sh
-git clone --recurse-submodules https://github.com/SSRVodka/Live2Desktop.git
-cd Live2Desktop
-cmake -S . -B build -DBUILD_TESTING=OFF
-cmake --build build --config Release --target Live2Desktop --parallel 4
+1. 完整解压发行包并保留目录结构。Windows 运行 `bin/Live2Desktop.exe`，Linux 运行 `bin/Live2Desktop`。
+2. 打开系统托盘菜单。选择 **Switch** 切换角色，或选择 **Geometry Edit** 移动角色、调整窗口大小。调整好后按 Enter。
+3. 打开 **Service settings**。首次启动时，应用会生成个人配置文件 `settings.json`，编辑器上方会显示文件路径。聊天、语音输入和朗读默认关闭。
+
+## 开始聊天
+
+准备一个兼容 **OpenAI Chat Completions** 接口的服务，可以使用云端服务，也可以在本机运行。发行包提供桌面角色，聊天模型由你选择的服务提供。
+
+在 **Service settings** 中找到 `agent` 下的 `model`，将 `enabled` 改为 `true`。在 `endpoint` 中填写完整的请求地址，在内层的 `model` 中填写服务商提供的模型 ID。以下示例**仅展示 `agent.model` 这一段**。
+
+```json
+{
+  "enabled": true,
+  "endpoint": "http://127.0.0.1:8888/v1/chat/completions",
+  "model": "your-chat-model",
+  "api_key": "",
+  "api_key_env": "",
+  "stream": true,
+  "images": false
+}
 ```
 
-1. 在 `build/bin` 中启动 `Live2Desktop`。使用 Visual Studio 时，程序位于 `build/bin/Release`。桌面角色可以离线运行。在托盘菜单选择 **Switch** 切换角色，或选择 **Geometry Edit** 调整窗口大小和位置。角色较多时，可通过 **Switch → All characters…** 滚动浏览完整列表。
-2. 打开 **Service settings**，将所需服务的 `enabled` 设为 `true`。可分别启用 `agent.model`（聊天）、`agent.physical.hearing`（语音转写）和 `agent.physical.speech`（语音合成）。按需修改服务地址、模型名称和音色。需要密钥时，在 `api_key_env` 中填写环境变量名，或在个人设置的 `api_key` 中直接填写密钥。直接填写的密钥将以明文保存。保存并重启。
-3. 打开 **Chat**，输入消息，或点击 **Record** 录音，再点击 **Stop** 发送。启用图片输入后，按 `Ctrl+O` 添加图片。输入 `/say 你好` 试听语音，输入 `/clear` 清空对话。
+远程服务请使用 `https://`，远程实时转写请使用 `wss://`。只有连接本机服务时才能使用 `http://` 或 `ws://`。
 
-点击聊天窗口左上角的 **Conversations** 切换、重命名或删除对话。按 `Ctrl+N` 新建对话。收到首次回复后，若尚未手动命名，Live2Desktop 会额外请求一次模型来生成标题。切换后，后台对话会继续生成回复，只有当前对话会朗读。
+每项服务的密钥字段**二选一**。可以在 `api_key_env` 中填写应用能够读取的环境变量名，也可以在 `api_key` 中直接填写密钥。直接填写的密钥会以明文保存。服务无需密钥时，两项都留空。
 
-点击 **Load template** 加载完整示例。可在 **Service settings** 中查看[个人配置文件路径](docs/dev/configuration.md#per-user-storage)。将 `agent.logging.event_level` 设为 `debug`，可在控制台查看流式事件。
+修改服务设置后，点击 **Save**，在托盘菜单选择 **Exit**，再重新启动应用。打开 **Chat**，输入消息后按 Enter 发送，按 Shift+Enter 换行。
 
-[命令行和截图工具](docs/dev/configuration.md#skills-and-tools)默认关闭。启用后，模型可直接调用当前可用的工具。Linux 使用 Bash，Windows 使用 Windows PowerShell。在 Wayland 下使用截图功能，请在编译前安装 GIO、PipeWire 和 libpng 的开发文件。启用截图后，每次启动时选择一次显示器即可。X11 截图需要 ImageMagick 的 `import`。Windows 使用系统自带的截图接口。
+## 启用图片和语音
 
-在托盘菜单的 **Keyboard shortcuts** 中，可以修改新建对话、添加图片和录音的快捷键，也可以将发送键从 Enter 改为 Ctrl+Enter。按 Shift+Enter 换行。启用语音识别后，默认全局录音快捷键为 Ctrl+Shift+R。在 Wayland 下，桌面环境通过门户分配实际快捷键。[配置 Hyprland 快捷键](docs/dev/hyprland.md#global-recording-shortcut)。
+以下功能均可按需开启。聊天、语音转写和语音合成可以使用不同的服务。请在各项服务的配置中分别填写所需的密钥，保存后重启应用。
 
-通过 **Chat options → Appearance** 切换深色或浅色主题。要自定义主题，先导出主题，修改 JSON 文件中的名称和颜色，再导入。参阅[主题配置](docs/dev/configuration.md#appearance)。
+| 功能 | 在 **Service settings** 中修改 | 如何试用 |
+|---|---|---|
+| 图片输入 | 选择支持图片的模型，将 `agent.model.images` 设为 `true`。 | 按 Ctrl+O 添加 PNG 或 JPEG 图片，然后提问。 |
+| 语音输入 | 将 `agent.physical.hearing.enabled` 设为 `true`。在 `stt` 下填写 `endpoint`（通常以 `/v1/audio/transcriptions` 结尾）和 `model`。初次使用建议将 `mode` 设为 `recording`。 | 允许应用访问麦克风。点击 **Record** 开始说话，再点击 **Stop recording**。如果已启用聊天，转写结果会自动发送。 |
+| 语音朗读 | 将 `agent.physical.speech.enabled` 设为 `true`。在 `tts` 下填写 `endpoint`（通常以 `/v1/audio/speech` 结尾）、`model` 和音色 `voice`。初次使用建议将 `mode` 设为 `wav`。 | 发送 `/say 你好` 试听。只想手动朗读时，将 `speech` 下的 `auto_speak` 设为 `false`。 |
 
-## 集成 libagent
+<details>
+<summary>流式输出与语音选项</summary>
 
-无图形界面的环境可添加 `-DAGENT_HEADLESS=ON`，编译时排除截图功能及相关依赖。
+- 要边说边转写，将 `stt.mode` 设为 `realtime`，填写服务商提供的 WebSocket 转写地址。仅在服务支持自动判断说话结束时启用 `server_vad`。`sse` 模式会在录音结束后逐段返回转写结果。
+- 按服务返回的音频格式选择 `tts.mode`，可选 `wav`、`stream_wav` 或 `pcm`（24 kHz、单声道、有符号 16 位小端）。
+- 有可用工具时，角色可能会等到最终回复确定后才开始朗读。如果希望边生成边朗读，请启用 `stream` 和 `auto_speak`，将 `agent.tools.history_search.enabled` 设为 `false`，并保持其他工具、技能和 MCP 关闭。已保存的对话仍可查看。
 
-libagent 使用 C++17，无需 Qt 或 Live2D。构建静态库时，将 `BUILD_SHARED_LIBS` 设为 `OFF`。
+</details>
 
-```sh
-cmake -S libraries/agent -B build-lib -DBUILD_SHARED_LIBS=ON
-cmake --build build-lib --config Release
-cd build-lib
-ctest -C Release --output-on-failure
-```
+## 个性化设置
 
-调用 `agent::Agent::open("agent.json")` 加载配置，调用 `openSession("main")` 打开会话。用 `submit()` 发送消息，并在事件循环中调用 `poll()`。示例演示了如何提交请求，并通过会话回调接收文字、图片和音频。参阅 [C++ 示例](libraries/agent/test/runtime.cpp)或 [C 示例](libraries/agent/test/consumer.c)。
+- **管理对话**。在聊天窗口左上角点击 **Conversations**，可以切换、重命名或删除对话。按 Ctrl+N 新建对话。首次回复后，应用会为尚未命名的对话额外请求一次模型来生成标题。只有当前选中的对话会朗读。
+- **键盘快捷键**。在托盘菜单的 **Keyboard shortcuts** 中修改新建对话、添加图片、录音和发送消息的快捷键。默认录音快捷键为 Ctrl+Shift+R。Wayland 下的实际按键由桌面环境分配。[Hyprland 需要单独绑定](docs/dev/hyprland.md#global-recording-shortcut)。
+- **外观**。在托盘或聊天菜单的 **Appearance** 中选择深色或浅色主题。要自定义主题，可先导出当前主题，修改 JSON 文件中的名称和颜色，再导入。
+- **角色设定**。在 `agent.prompt.text` 中填写角色的说话风格和行为偏好。较长的设定可以写在文件中，再将 `agent.prompt.files` 设为 `["prompts/character.md"]`。路径相对于配置文件所在的目录。
 
-项目采用 [Apache 2.0 许可证](LICENSE.txt)。Live2D SDK 的版权归 Live2D 所有。应用还使用了 [stb](https://github.com/nothings/stb)、[nlohmann/json](https://github.com/nlohmann/json) 和 [mcp.cpp](https://github.com/SSRVodka/mcp.cpp)。
+<details>
+<summary>技能、工具与隐私</summary>
 
-[技术文档](docs/dev/architecture.md) | [libagent 接口](docs/dev/libagent.md#public-api-and-hooks)
+将技能文件夹放进 `settings.json` 同目录下的 `skills/` 中。例如，名为 `translator` 的技能应放在 `skills/translator/SKILL.md`。重启后，输入 `/translator` 并在后面写下你的请求。
+
+截图和命令行工具默认关闭。只有在信任模型和服务商的情况下，才建议开启 `agent.tools.screenshot.enabled` 或 `agent.tools.shell.enabled`。模型可以直接调用这些工具。截图可能包含隐私信息，命令会以你的账户权限执行。
+
+- **截图**需要启用图片输入，模型才能看到画面。Wayland 下请在启动时选择显示器。X11 需要 ImageMagick 的 `import`，Windows 使用系统自带的截图功能。
+- **命令行**在 Linux 下使用 Bash，在 Windows 下使用 Windows PowerShell。
+
+</details>
+
+## 常见问题
+
+- **无法聊天**。检查 `agent.model.enabled`、完整请求地址、模型 ID 和密钥。若服务不支持流式输出，可尝试 `"stream": false`。若服务不支持工具调用，请关闭历史检索和其他工具。
+- **配置缺失或有误**。点击 **Load template** 可在编辑器中载入完整示例。保存前可以撤销或取消，覆盖原配置前建议先备份。
+
+## 文件保存位置
+
+| 文件 | Windows | Linux 默认目录 |
+|---|---|---|
+| 配置、主题和快捷键 | `%APPDATA%\Live2Desktop` | `~/.config/Live2Desktop` |
+| 聊天记录和附件 | `%LOCALAPPDATA%\Live2Desktop` | `~/.local/share/Live2Desktop` |
+
+Linux 下如果设置了 `XDG_CONFIG_HOME` 和 `XDG_DATA_HOME`，应用会使用对应目录。你选择的服务会收到需要处理的内容，包括聊天消息、图片或录音。分享配置前请移除密钥。
+
+项目采用 [Apache 2.0 许可证](LICENSE.txt)。Live2D SDK 的版权归 Live2D 所有。
+
+[技术文档与构建指南（英文）](docs/dev/)

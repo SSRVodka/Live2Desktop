@@ -51,7 +51,7 @@ Reserve less than the total token budget and require a positive compaction targe
 | Linux on X11 | `/bin/bash` | ImageMagick’s `/usr/bin/import` captures the root window of the local display. |
 | Windows | Windows PowerShell (`powershell.exe`) | GDI and GDI+ capture the virtual desktop in an interactive session. |
 
-Wayland takes precedence when both display variables are set. Wayland capture requires the ScreenCast portal, PipeWire and a [portal-enabled build](architecture.md#standalone-build). The picker opens once when Live2Desktop starts with screenshots enabled. The rest of the app can start while you decide. Cancelling or revoking access leaves the tool unavailable until the next launch.
+Wayland takes precedence when both display variables are set. Wayland capture requires the ScreenCast portal, PipeWire and a [portal-enabled build](building.md#dependencies). The picker opens once when Live2Desktop starts with screenshots enabled. The rest of the app can start while you decide. Cancelling or revoking access leaves the tool unavailable until the next launch.
 
 A headless build excludes screenshots even when settings request them. Missing displays, helpers and interpreters disable the affected tool independently. Every request advertises enabled, available built-ins with their full schemas. [Tool discovery](libagent.md#tool-registry) covers host and MCP tools. Enable image input for a vision model to receive captured pixels.
 
