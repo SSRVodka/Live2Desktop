@@ -137,7 +137,7 @@ ChatBox::ChatBox(SessionAdapter& owner, QWidget* parent) : QDialog(parent), adap
     line->setObjectName("divider");
     line->setFixedHeight(1);
     root->addWidget(line);
-    transcript = new Transcript(this);
+    transcript = new Transcript(adapter.session, this);
     root->addWidget(transcript, 1);
     empty = new QWidget;
     auto* welcome = new QVBoxLayout(empty);
@@ -310,7 +310,7 @@ void ChatBox::updateComposer() {
 }
 void ChatBox::refresh() {
     const auto& state = adapter.session.state();
-    transcript->sync(state);
+    transcript->sync();
     bool started = transcript->model()->rowCount() > 0;
     transcript->setVisible(started);
     empty->setVisible(!started);

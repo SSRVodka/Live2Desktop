@@ -7,8 +7,8 @@ class BubbleDelegate;
 
 class Transcript final : public QListView {
   public:
-    explicit Transcript(QWidget* parent);
-    void sync(const agent::SessionState&);
+    Transcript(const agent::Session&, QWidget* parent);
+    void sync();
     void restyle();
 
   protected:
@@ -20,6 +20,7 @@ class Transcript final : public QListView {
     void resizeEvent(QResizeEvent*) override;
 
   private:
+    const agent::Session& session;
     ChatModel* rows;
     BubbleDelegate* bubbles;
     bool dragging = false, following = true;

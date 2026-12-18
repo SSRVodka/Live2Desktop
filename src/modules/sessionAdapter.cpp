@@ -1,11 +1,11 @@
 #include "modules/sessionAdapter.h"
 #include <QTimer>
-#include "modules/audio/audio_handler.h"
 #include "agent/logging.h"
 #include "utils/logger.h"
 using namespace agent;
 
-SessionAdapter::SessionAdapter(const ModuleConfig& settings, ModelProvider* external)
+SessionAdapter::SessionAdapter(const ModuleConfig& settings, ModelProvider* external,
+                               std::unique_ptr<AudioDevices> devices)
     : session("default", settings, nullptr, this, external) {
     auto* pump = new QTimer(this);
     connect(pump, &QTimer::timeout, this, [this] { session.poll(); });
@@ -29,7 +29,7 @@ SessionAdapter::SessionAdapter(const ModuleConfig& settings, ModelProvider* exte
 #endif
     if (!settings.tts && !settings.stt)
         return;
-    audio = new AudioHandler(settings.stt, settings.tts);
+    audio = new AudioHandler(settings.stt, settings.tts, std::move(devices));
     audio->moveToThread(&audioThread);
     connect(&audioThread, &QThread::finished, audio, &QObject::deleteLater);
     connect(audio, &AudioHandler::transcribed, this,

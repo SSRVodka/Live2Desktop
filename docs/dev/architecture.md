@@ -82,7 +82,7 @@ The character, conversation and run have separate identities. Changing character
 
 The Qt 5 Widgets chat window starts at 420 by 720 logical pixels where space permits. Its geometry, theme and draft are independent of the avatar. The header shows the character name and activity. Status and service errors stay separate from the transcript.
 
-The chat view reads the session snapshot and updates live tool rows in place. Other hosts can request older messages with `Session::page(beforeId, limit)`. Update a streaming answer in place and preserve the scroll position of a reader browsing older messages. A tool row shows the call, status, result and attachments. If an asynchronous tool starts a gesture, the row can distinguish acceptance from the final action outcome. Restoring a view never repeats tool execution.
+On opening, chat renders the newest 100 records and any active reply. Scrolling to the top requests earlier messages through `Session::page(beforeId, limit)`. The first visible message anchors the scroll position as older rows are inserted. Streaming replies and tool rows update in place. A tool row shows the call, status, result and attachments. If an asynchronous tool starts a gesture, the row can distinguish acceptance from the final action outcome. Restoring a view never repeats tool execution.
 
 ### Rendering
 
@@ -102,6 +102,8 @@ cmake --build build-lib --config Release
 cmake -E chdir build-lib ctest -C Release --output-on-failure
 cmake --install build-lib --prefix ./install --config Release
 ```
+
+On Linux, CMake enables an isolated screenshot test when it finds `xvfb-run` and ImageMagick’s `import`. Run CTest with Xvfb and xauth on the executable search path.
 
 Set `AGENT_AUDIO=OFF` to omit PCM conversion in standalone builds. Consumers use `find_package(agent CONFIG REQUIRED)` and link the `agent` target. Set `CMAKE_PREFIX_PATH` to the install prefix.
 

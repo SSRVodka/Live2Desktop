@@ -17,6 +17,7 @@ using namespace agent;
 
 namespace {
 struct Row {
+    uint64_t id = 0;
     QString text, time, tool;
     bool user = false, expanded = false;
     int height = 0;
@@ -38,6 +39,7 @@ struct Row {
 };
 Row present(const Message& message) {
     Row row;
+    row.id = message.id;
     row.user = message.role == "user";
     auto ms =
         std::chrono::duration_cast<std::chrono::milliseconds>(message.timestamp.time_since_epoch()).count();
@@ -76,7 +78,23 @@ class ChatModel final : public QAbstractListModel {
   public:
     using QAbstractListModel::QAbstractListModel;
     QVector<Row> items;
-    int completed = 0;
+    int completed = 0, offset = 0;
+    static constexpr int pageSize = 100;
+    void loadEarlier(const Session& session) {
+        if (!offset || items.empty())
+            return;
+        auto page = session.page(items.front().id, pageSize);
+        int added = int(page.size());
+        if (!added)
+            return;
+        beginInsertRows({}, 0, added - 1);
+        items.insert(0, added, Row{});
+        for (int i = 0; i < added; ++i)
+            items[i] = present(page[i]);
+        offset -= added;
+        completed += added;
+        endInsertRows();
+    }
     int rowCount(const QModelIndex& parent = {}) const override {
         return parent.isValid() ? 0 : items.size();
     }
@@ -91,14 +109,24 @@ class ChatModel final : public QAbstractListModel {
         emit dataChanged(index(i), index(i));
     }
     void sync(const SessionState& state) {
-        int count = int(state.history.size());
+        // Convert only the newest page on attachment. Live updates append to that page.
+        int total = int(state.history.size());
+        if (total <= offset && !items.empty()) {
+            beginRemoveRows({}, 0, items.size() - 1);
+            items.clear();
+            completed = 0;
+            endRemoveRows();
+        }
+        if (items.empty())
+            offset = qMax(0, total - pageSize);
+        int count = total - offset;
         auto partial = QString::fromStdString(state.visibleReply());
         bool streaming = !partial.isEmpty() || !state.images.empty();
         // Completed messages are immutable. Only a cancelled suffix or /clear can shrink history.
         if (count != completed || (!streaming && items.size() > count)) {
             int keep = qMin(completed, count);
             if (count > completed && items.size() > keep) {
-                items[keep] = present(state.history[keep]);
+                items[keep] = present(state.history[offset + keep]);
                 emit dataChanged(index(keep), index(keep));
                 ++keep;
             }
@@ -110,15 +138,15 @@ class ChatModel final : public QAbstractListModel {
             if (count > keep) {
                 beginInsertRows({}, keep, count - 1);
                 for (int i = keep; i < count; ++i)
-                    items.append(present(state.history[i]));
+                    items.append(present(state.history[offset + i]));
                 endInsertRows();
             }
             completed = count;
         }
-        for (int i = count - 1; i >= 0 && state.history[i].role == "tool"; --i) {
-            if (items[i].status == state.history[i].toolStatus)
+        for (int i = count - 1; i >= 0 && state.history[offset + i].role == "tool"; --i) {
+            if (items[i].status == state.history[offset + i].toolStatus)
                 continue;
-            auto updated = present(state.history[i]);
+            auto updated = present(state.history[offset + i]);
             updated.expanded = items[i].expanded;
             items[i] = std::move(updated);
             emit dataChanged(index(i), index(i));
@@ -267,8 +295,9 @@ class BubbleDelegate final : public QStyledItemDelegate {
     }
 };
 
-Transcript::Transcript(QWidget* parent)
-    : QListView(parent), rows(new ChatModel(this)), bubbles(new BubbleDelegate(*this, *rows)) {
+Transcript::Transcript(const Session& source, QWidget* parent)
+    : QListView(parent), session(source), rows(new ChatModel(this)),
+      bubbles(new BubbleDelegate(*this, *rows)) {
     setObjectName("conversation");
     setModel(rows);
     setItemDelegate(bubbles);
@@ -281,11 +310,18 @@ Transcript::Transcript(QWidget* parent)
         if (following)
             bar->setValue(max);
     });
-    connect(bar, &QScrollBar::valueChanged, this,
-            [this, bar](int value) { following = value >= bar->maximum() - 2; });
+    connect(bar, &QScrollBar::valueChanged, this, [this, bar](int value) {
+        following = value >= bar->maximum() - 2;
+        if (!following && value == 0 && rows->offset > 0) {
+            auto anchor = QPersistentModelIndex(rows->index(0));
+            bubbles->invalidate();
+            rows->loadEarlier(session);
+            scrollTo(anchor, PositionAtTop);
+        }
+    });
 }
-void Transcript::sync(const SessionState& state) {
-    rows->sync(state);
+void Transcript::sync() {
+    rows->sync(session.state());
 }
 void Transcript::restyle() {
     bubbles->invalidate();

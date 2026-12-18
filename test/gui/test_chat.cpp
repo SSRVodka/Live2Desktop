@@ -168,7 +168,16 @@ int main(int argc, char** argv) {
     auto work = chat.screen()->availableGeometry();
     CHECK(reopened.size() == chat.size().boundedTo(work.size()) && !reopened.inputEdit->isEnabled());
     CHECK(work.contains(reopened.geometry()));
+    reopened.show();
+    auto* paged = reopened.findChild<QListView*>("conversation");
+    CHECK(QTest::qWaitFor([&]{return paged->verticalScrollBar()->value()>0;}));
+    CHECK(paged->model()->rowCount()==101);
+    QPersistentModelIndex live(paged->model()->index(100,0));
+    paged->verticalScrollBar()->setValue(0);
+    session.chunk(run," text");
+    CHECK(paged->model()->rowCount()==114 && live.row()==113 && live.data().toString()=="more text");
     reopened.sendBtn->click();
+    CHECK(!live.isValid() && paged->model()->rowCount()==112);
     CHECK(session.state().ready() && view->model()->rowCount() == 112);
 
     struct Model : ModelProvider {

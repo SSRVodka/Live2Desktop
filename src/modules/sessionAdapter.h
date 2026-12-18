@@ -1,18 +1,17 @@
 #pragma once
 #include "agent/session.h"
-#include "agent/config.h"
+#include "modules/audio/audio_handler.h"
 #include <QObject>
 #include <memory>
 #include <QThread>
-
-class AudioHandler;
 
 class SessionAdapter final : public QObject, private agent::SessionServices {
     Q_OBJECT
 
   public:
     // An externally supplied model provider must outlive the adapter.
-    explicit SessionAdapter(const ModuleConfig& settings, agent::ModelProvider* external = nullptr);
+    explicit SessionAdapter(const ModuleConfig& settings, agent::ModelProvider* external = nullptr,
+                            std::unique_ptr<AudioDevices> devices = {});
     ~SessionAdapter() override;
     agent::Session session;
     bool acceptsImages() const { return session.capabilities().image; }

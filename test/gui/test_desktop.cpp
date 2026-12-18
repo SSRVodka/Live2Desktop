@@ -1,4 +1,5 @@
 #include "gui/animeWidget.h"
+#include "agent/provider.h"
 #include "gui/chatBox.h"
 #include "gui/theme.h"
 #include "gui/configDialog.h"
@@ -37,6 +38,26 @@ bool rendered(AnimeWidget& widget) {
     }
     return visible > 1000 && clear > 1000;
 }
+
+// Advance the device clock explicitly while the renderer changes models.
+struct Speaker final : AudioDevices {
+    std::atomic<quint64> cursor{0}, frames{0};
+    std::atomic<int> starts{0};
+    agent::audio::Format speaker() override {
+        ++starts;
+        return {24000};
+    }
+    size_t write(std::string_view bytes) override {
+        frames += bytes.size() / 2;
+        return bytes.size();
+    }
+    quint64 position() override { return cursor; }
+    bool idle() override { return cursor.load() >= frames.load(); }
+    void stopOutput() override {}
+    agent::audio::Format microphone() override { return {}; }
+    QByteArray read() override { return {}; }
+    void stopInput() override {}
+};
 
 // A real stdio peer keeps discovery and tool execution in the desktop integration test.
 int toolServer() {
@@ -158,6 +179,21 @@ int main(int argc, char** argv) {
         chat.sendBtn->click();
         CHECK(!chat.inputEdit->isEnabled());
     }
+    fs::copy("Resources/Hiyori", "Resources/Second", fs::copy_options::recursive);
+    fs::rename("Resources/Second/Hiyori.model3.json", "Resources/Second/Second.model3.json");
+    QTcpServer tts;
+    CHECK(tts.listen(QHostAddress::LocalHost));
+    ModuleConfig talking;
+    talking.tts.endpoint = "http://127.0.0.1:" + std::to_string(tts.serverPort()) + "/v1/audio/speech";
+    talking.tts.mode = "wav";
+    talking.tts.model = "test";
+    talking.tts.voice = "demo";
+    auto speaker = std::make_unique<Speaker>();
+    auto* clock = speaker.get();
+    agent::Operation generation = 0;
+    agent::CallbackProvider model("default", {}, [&](auto&, auto id, auto&) { generation = id; });
+    SessionAdapter voiceSession(talking, &model, std::move(speaker));
+    auto& live = voiceSession.session;
     for (int i = 0; i < 2; ++i) {
         AnimeWidget widget;
         widget.initialModel("Hiyori");
@@ -186,9 +222,50 @@ int main(int argc, char** argv) {
 #endif
         widget.resize(480, 340);
         QTest::qWait(120);
-        CHECK(widget.switchModel("Hiyori"));
-        CHECK(rendered(widget));
-        widget.stopLipSync();
+        if (i == 0) {
+            float level = 0;
+            auto link =
+                QObject::connect(&voiceSession, &SessionAdapter::playbackAmplitude, &widget, [&](float rms) {
+                    level = rms;
+                    widget.setLipSync(rms);
+                });
+            QObject::connect(&voiceSession, &SessionAdapter::playbackStopped, &widget,
+                             &AnimeWidget::stopLipSync);
+            CHECK(live.submit("talk"));
+            live.chunk(generation, "Speaking now.", true);
+            CHECK(QTest::qWaitFor([&] { return tts.hasPendingConnections(); }, 2000));
+            auto* peer = tts.nextPendingConnection();
+            QByteArray request;
+            CHECK(QTest::qWaitFor(
+                [&] {
+                    request += peer->readAll();
+                    return request.endsWith("}");
+                },
+                2000));
+            auto wav = QByteArray::fromStdString(
+                agent::audio::wav({24000}, std::string(4096, 'A') + std::string(4096, 0)));
+            peer->write("HTTP/1.1 200 OK\r\nContent-Length: " + QByteArray::number(wav.size()) + "\r\n\r\n" +
+                        wav);
+            peer->disconnectFromHost();
+            CHECK(QTest::qWaitFor([&] { return clock->frames == 4096 && level > 0; }, 2000));
+            clock->cursor = 1024;
+            live.toggleRecording(agent::Input::Hotkey);
+            CHECK(live.state().capture == agent::Capture::Idle && live.state().playback == agent::Playback::Playing);
+            CHECK(widget.switchModel("Second") && rendered(widget));
+            CHECK(live.state().playback == agent::Playback::Playing && clock->starts == 1 &&
+                  clock->cursor == 1024);
+            CHECK(live.state().history.size() == 1 && live.state().partial == "Speaking now.");
+            clock->cursor = 3072;
+            CHECK(QTest::qWaitFor([&] { return level == 0; }));
+            live.reply(generation, "");
+            clock->cursor = 4096;
+            CHECK(QTest::qWaitFor([&] { return live.state().playback == agent::Playback::Idle; }));
+            CHECK(live.state().history.size() == 2 && clock->starts == 1);
+            QObject::disconnect(link);
+        } else {
+            CHECK(widget.switchModel("Hiyori") && rendered(widget));
+            widget.stopLipSync();
+        }
     }
     CHECK(server.hasPendingConnections());
     CHECK(adapter.session.state().history.size() == 1);
