@@ -72,6 +72,7 @@ flowchart TB
 - **Session API.** Expose commands, subscriptions, snapshots and stream handles. Build the Qt-free C++17 library as a DLL, a shared object or a static library. For independent binary consumers, use a versioned C ABI with opaque handles and a C++ wrapper. Keep C++ object layouts and framework types private.
 - **Interaction controller.** Process [typed events](interaction.md) in order per session. Track turns, active operations and cancellation. The same controller can finish a run while its output is still playing.
 - **Streams.** Carry ordered text deltas, audio frames and supported visual content. Link streams to their session and operation IDs. Use bounded buffers for media and keep large payloads off the control queue. Publish stream start, completion, failure and cancellation as events.
+- **Audio processing.** The optional [audio module](speech.md#audio-processing) converts PCM and WAV streams in memory, buffers playback and supplies amplitude for lip sync. A text-only host can build the library without audio dependencies.
 - **Agent integration.** Select one [`IAgentBackend` implementation](interaction.md#agent-backends) per conversation. It advertises supported inputs and outputs, accepts runs and cancellation, and reports message, tool and completion events. The selected backend owns conversation history, memory, tool execution and retries. A framework adapter maps its own protocol to this contract.
 
 ### Routing a turn
@@ -93,8 +94,7 @@ flowchart TB
     Session -->|Text and state| UI["Chat view"]
     Session -->|Audio samples| Output["Qt audio output"]
     Output -->|Playback position| Session
-    Session -->|Activity and cues| Character["Character controller"]
-    Output -->|Playback amplitude| Character
+    Session -->|Activity, cues and amplitude| Character["Character controller"]
     Character -->|Supported actions| Engine["AvatarEngine"]
     Engine --> Cubism["Live2D Cubism"] --> Widget["Qt OpenGL window"]
     Engine -.-> Future["Future renderer"]
@@ -108,7 +108,7 @@ flowchart TB
     class Session core
 ```
 
-Qt owns the microphone, speaker, windows and graphics context. The host reports actual playback progress to the session. The character controller maps activity and emotion to supported avatar actions and drives lip sync from the samples reaching the speaker. Switching characters preserves the conversation, active run and playback position.
+Qt owns the microphone, speaker, windows and graphics context. Qt supplies captured PCM, reports the device format and returns actual playback progress to the session. The library converts audio for each destination and computes amplitude at the reported playback position. The character controller maps that value to mouth movement and selects supported actions for activity and emotion. Switching characters preserves the conversation, active run and playback position.
 
 The host chooses the renderer at composition time. A future 3D implementation can supply its own loader, surface and action capabilities. Only Cubism ships in this phase. The session never receives engine-specific parameters.
 
@@ -125,6 +125,7 @@ Live2Desktop/
     core/          Session transitions and operation lifetimes
     events/        Typed commands, events and subscriptions
     streams/       Text, audio and image buffers and timing
+      audio/       Optional PCM conversion, WAV handling and amplitude analysis
     agents/        Backend interfaces and adapters
     protocols/     OpenAI-compatible chat and audio protocols
     bindings/      Versioned C ABI
@@ -152,8 +153,21 @@ Serialize event callbacks per session. Hosts dispatch GUI updates on their own t
 
 1. Extract the [session, events and streams](interaction.md) and define the [configuration](configuration.md) types alongside the backend contracts. Exercise cancellation and stream ordering in a second, headless host.
 2. Move the built-in chat and MCP loop behind the backend interface. Exercise interchangeable native and external adapters. Implement the settings loader and editor against a single schema. Package only clean defaults.
-3. Wire [speech and streaming playback](speech.md), native agent audio and multimodal turns into the same session. Connect Qt devices, chat, character behavior and Cubism. Deliver [window placement](hyprland.md) independently of service integration.
+3. Replace both FFmpeg subprocesses with [in-process audio streaming](speech.md#audio-processing). Route speech services, native agent audio and multimodal turns through the same session. Connect Qt devices, chat, character behavior and Cubism. Deliver [window placement](hyprland.md) independently of service integration.
 4. Verify the shared and static builds, C consumer, first launch, settings persistence across restarts and end-to-end interruption. Measure speech latency and lip sync. Validate reuse with both hosts before freezing the ABI or moving the library to a separate repository.
+
+### Dependency cleanup
+
+Remove unused dependencies in the same change that replaces their last consumer. Verify the result from a fresh recursive checkout and an empty build directory so cached headers and libraries cannot hide missing dependencies.
+
+| Dependency | Action for this phase |
+|---|---|
+| `thirdParty/sv.cpp` and its nested GGML build | Replace local recognition with the [speech service](speech.md). Remove `svcore` from **both** STT and TTS, the local STT server and model-dependent test, GGML build flags, model download script and packaging steps. Cover recognition with service fixtures. |
+| `thirdParty/httplib.cpp` | Remove the unused standalone submodule. The MCP implementation includes its own `common/httplib.h`. Exercise MCP tool calls after removal. |
+| FFmpeg executable | Remove both process invocations and related build options. Verify capture, transcription, synthesis and playback with FFmpeg absent. |
+| Remaining third-party code | Check each direct dependency against build, test and packaging consumers. Keep `stb` for textures, nlohmann/json for settings and MCP for tools while those consumers use them. Remove other unused entries and keep required notices. |
+
+Remove obsolete Git submodule entries and tracked submodule paths together. Update build scripts, examples, tests and both READMEs to match the delivered behavior. Check the packaged application for unwanted binaries and speech models.
 
 ## Current implementation
 

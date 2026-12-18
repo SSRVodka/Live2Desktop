@@ -44,7 +44,7 @@ Bound queues by bytes or media duration. Signal backpressure to writers, resume 
 |---|---|
 | Agent backend | Conversation history, model context, tool calls, retries and any durable memory |
 | Interaction controller | Active conversation and run IDs, logical capture ownership, cancellation and a read-only session snapshot |
-| Stream processing | Ordered input and output, bounded buffers, optional transcription and speech synthesis |
+| Stream processing | Ordered input and output, bounded buffers, [audio conversion and amplitude analysis](speech.md#audio-processing), optional transcription and synthesis |
 | Host application | Device access, local commands, playback clock and presentation |
 | Character controller | Activity, independent emotional expression and mapping to available avatar actions |
 | Avatar engine | Model resources, animation and drawing |
@@ -167,4 +167,4 @@ Keep the stopped output ID only for acknowledging the pending stop. All content 
 
 ## Character behavior
 
-Show listening during a push-to-talk recording or a detected live utterance. An open microphone between utterances leaves the avatar free to speak or think. Otherwise show speaking during audible playback, thinking during outstanding transcription, generation, tool work or synthesis, then idle. An emotion such as happiness can persist through all four activities. A short failure reaction can overlay the current activity. Fall back to supported actions when an expression is missing. Feed [playback amplitude](speech.md) directly to the renderer without routing PCM samples through the event queue.
+Show listening during a push-to-talk recording or a detected live utterance. An open microphone between utterances leaves the avatar free to speak or think. Otherwise show speaking during audible playback, thinking during outstanding transcription, generation, tool work or synthesis, then idle. An emotion such as happiness can persist through all four activities. A short failure reaction can overlay the current activity. Fall back to supported actions when an expression is missing. Read [playback amplitude](speech.md#playback-and-lip-synchronization) from the audio stream at the position reported by the host. Pass that value to the renderer and keep PCM samples off the event queue.
