@@ -23,11 +23,13 @@ cmake --build build --config Release --target Live2Desktop --parallel 4
 
 点击 **Load template** 加载完整示例。将 `agent.logging.event_level` 设为 `debug`，可在控制台查看流式事件。
 
-[命令行和截图工具](docs/dev/configuration.md#skills-and-tools)默认关闭。Linux 使用 Bash，Windows 使用 Windows PowerShell。Hyprland 截图需要 `grim`，X11 截图需要 ImageMagick 的 `import`。Windows 使用系统自带的截图接口。
+[命令行和截图工具](docs/dev/configuration.md#skills-and-tools)默认关闭。Linux 使用 Bash，Windows 使用 Windows PowerShell。在 Wayland 下使用截图功能，请在编译前安装 GIO、PipeWire 和 libpng 的开发文件。启用截图后，每次启动时选择一次显示器即可。X11 截图需要 ImageMagick 的 `import`。Windows 使用系统自带的截图接口。
 
 按 Enter 发送消息，按 Shift+Enter 换行。通过 **Chat options → Appearance** 切换深色或浅色主题。要自定义主题，先导出主题，修改 JSON 文件中的名称和颜色，再导入。参阅[主题配置](docs/dev/configuration.md#appearance)。
 
 ## 集成 libagent
+
+无图形界面的环境可添加 `-DAGENT_HEADLESS=ON`，编译时排除截图功能及相关依赖。
 
 libagent 使用 C++17，无需 Qt 或 Live2D。构建静态库时，将 `BUILD_SHARED_LIBS` 设为 `OFF`。
 

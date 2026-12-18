@@ -103,6 +103,10 @@ cmake -E chdir build-lib ctest -C Release --output-on-failure
 cmake --install build-lib --prefix ./install --config Release
 ```
 
+For a standalone headless library, pass `-DAGENT_HEADLESS=ON`. The top-level `-DCORE_ONLY=ON` build always excludes capture. Neither build requires screenshot dependencies or includes capture tests. A desktop binary running without an accessible display also disables capture at runtime. Shell availability is independent of display access.
+
+Linux desktop builds detect GIO Unix 2.58+, PipeWire 0.3.50+ and libpng 1.6+ via pkg-config for [Wayland authorization](libagent.md#wayland-authorization). Without these development libraries, portal capture is unavailable. The optional portal test runs on a private D-Bus session with a synthetic video source. It uses Python 3 with PyGObject, the ScreenCast interface XML, PipeWire, WirePlumber and GStreamer’s PipeWire plugin.
+
 On Linux, CMake enables an isolated screenshot test when it finds `xvfb-run` and ImageMagick’s `import`. Run CTest with Xvfb and xauth on the executable search path. On Windows the screenshot test copies a private bitmap and encodes it as PNG. An interactive desktop is required to capture a real screen.
 
 Set `AGENT_AUDIO=OFF` to omit PCM conversion in standalone builds. Consumers use `find_package(agent CONFIG REQUIRED)` and link the `agent` target. Set `CMAKE_PREFIX_PATH` to the install prefix.

@@ -46,13 +46,17 @@ Reserve less than the total token budget and require a positive compaction targe
 - `tools.screenshot.enabled` and `tools.shell.enabled` require both explicit opt-in and an available platform implementation. Commands run with the host account’s privileges. A skill cannot override these choices.
 - `mcp.enabled` enables the configured MCP clients. Each entry in `mcp.servers` specifies a trusted `command` and optional `args`, `env`, `enabled` and `exclude_tools`. Apply exclusions before discovery and invocation.
 
-| Platform | Command interpreter | Full desktop capture |
+| Platform | Command interpreter | Screen capture |
 |---|---|---|
-| Linux on Hyprland or another Wayland compositor supporting screencopy | `/bin/bash` | Install `grim` at `/usr/bin/grim`. |
-| Linux on X11 | `/bin/bash` | Install ImageMagick with `/usr/bin/import`. |
-| Windows | Windows PowerShell (`powershell.exe`) | GDI and GDI+ capture the virtual desktop in an interactive session. No extra application is required. |
+| Linux on Wayland | `/bin/bash` | `tools.screenshot.wayland` defaults to `"portal"`. Select a monitor at startup through the ScreenCast portal. |
+| Linux on X11 | `/bin/bash` | ImageMagick’s `/usr/bin/import` captures the root window of the local display. |
+| Windows | Windows PowerShell (`powershell.exe`) | GDI and GDI+ capture the virtual desktop in an interactive session. |
 
-Only the screenshot tool needs a capture helper on Linux. When both display variables are set, libagent uses Wayland. An X11 helper cannot capture the full Wayland desktop through XWayland. An unavailable tool is omitted from [discovery](libagent.md#tool-registry). Enable image input for a vision model to receive captured pixels.
+Wayland takes precedence when both display variables are set. The default backend needs a working ScreenCast portal, PipeWire and a [portal-enabled build](architecture.md#standalone-build). The picker opens once when Live2Desktop starts with screenshots enabled. The rest of the app can start while you decide. Cancelling or revoking access leaves the tool unavailable until the next launch.
+
+On Hyprland and other compositors supporting direct screencopy, set `tools.screenshot.wayland` to `"grim"` to use `/usr/bin/grim` for full desktop capture without the portal picker. This requires an explicit configuration choice. Portal failures never trigger direct capture.
+
+A headless build excludes screenshots even when settings request them. Missing displays, helpers and interpreters disable the affected tool independently. Unavailable tools are omitted from [discovery](libagent.md#tool-registry). Enable image input for a vision model to receive captured pixels.
 
 ### Speech and listening
 

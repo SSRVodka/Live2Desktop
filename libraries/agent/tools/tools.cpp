@@ -10,9 +10,6 @@ using Json = nlohmann::json;
 using namespace std::chrono_literals;
 const std::string emptyObject = R"({"type":"object","properties":{},"additionalProperties":false})";
 const std::string named = R"({"type":"object","properties":{"name":{"type":"string"}},"required":["name"]})";
-bool available(const std::string& name) {
-    return (name != "shell" && name != "screenshot") || platformAvailable(name);
-}
 Json specification(const Tool& t) {
     return {{"name", t.name}, {"description", t.description}, {"parameters", Json::parse(t.schema)}};
 }
@@ -78,6 +75,13 @@ ToolResult mcpResult(const std::string& raw) {
     return out;
 }
 } // namespace
+bool Runtime::available(const std::string& name) const {
+    if (name == "shell")
+        return shellAvailable();
+    if (name == "screenshot")
+        return capture && capture->available();
+    return true;
+}
 void Runtime::builtins() {
     auto add = [&](Tool tool) {
         auto key = tool.name;
@@ -100,16 +104,22 @@ void Runtime::builtins() {
          "Pass only cursor for the next page. Available tools include ",
          R"({"type":"object","properties":{"query":{"type":"string"},"cursor":{"type":"string"}},"additionalProperties":false})",
          {}});
-    for (std::string name : {"shell", "screenshot"}) {
-        if (!(name == "shell" ? config.shell : config.screenshot))
-            continue;
-        std::string schema =
-            name == "shell"
-                ? R"({"type":"object","required":["command"],"properties":{"command":{"type":"string"},"timeout_ms":{"type":"integer"}},"additionalProperties":false})"
-                : emptyObject;
-        add({name, name == "shell" ? shellDescription() : "Capture the display as PNG", schema,
-             [name](auto& args, auto& stop) { return platformTool(name, args, stop); }});
+    if (config.shell && shellAvailable())
+        add({"shell", shellDescription(),
+             R"({"type":"object","required":["command"],"properties":{"command":{"type":"string"},"timeout_ms":{"type":"integer"}},"additionalProperties":false})",
+             runShell});
+#ifdef AGENT_SCREENSHOT
+    if (config.screenshot) {
+        capture = openCapture(config.waylandCapture);
+        if (capture)
+            add({"screenshot", "Capture the authorized display as PNG", emptyObject,
+                 [source = capture](auto&, auto& stop) {
+                     if (stop || !source->available())
+                         return ToolResult{"Capture unavailable", {}, true};
+                     return source->take(stop);
+                 }});
     }
+#endif
     for (auto& [name, spec] : mcp.definitions) {
         if (name == "shell" || name == "screenshot" || name == "history_search" ||
             name.rfind("action:", 0) == 0 || registry.count(name)) {
@@ -287,8 +297,6 @@ Operation Runtime::schedule(std::string name, std::string args, Operation batch,
     jobs.emplace(id, std::move(p));
     job.batch = batch;
     job.index = index;
-    if (name == "screenshot")
-        job.display = captureDisplay();
     job.revision = session.observers.revision();
     job.deadline = Clock::now() + job.tool.decisionTimeout;
     if (it == registry.end() || !available(name) || jobs.size() > 64 ||
@@ -341,9 +349,7 @@ void Runtime::step(Job& j) {
     }
 }
 void Runtime::execute(Job& j) {
-    if (j.revision != session.observers.revision() ||
-        (j.request.name == "screenshot" &&
-         (j.display.empty() || j.display != captureDisplay() || !platformAvailable("screenshot")))) {
+    if (j.revision != session.observers.revision() || !available(j.request.name)) {
         complete(j, Status::Denied, {});
         return;
     }
@@ -377,8 +383,7 @@ void Runtime::execute(Job& j) {
     if (j.terminal)
         return;
     // Inline device listeners can withdraw consent or change the capture display.
-    if (j.revision != session.observers.revision() ||
-        (j.request.name == "screenshot" && j.display != captureDisplay())) {
+    if (j.revision != session.observers.revision() || !available(j.request.name)) {
         complete(j, Status::Denied, {});
         return;
     }
@@ -387,11 +392,7 @@ void Runtime::execute(Job& j) {
         complete(j, result.failed ? Status::Failed : Status::Completed, std::move(result));
         return;
     }
-    j.task = std::async(std::launch::async, [&j] {
-        if (j.request.name == "screenshot" && j.display != captureDisplay())
-            return ToolResult{"Capture display changed", {}, true};
-        return j.tool.execute(j.request.arguments, j.cancel);
-    });
+    j.task = std::async(std::launch::async, [&j] { return j.tool.execute(j.request.arguments, j.cancel); });
 }
 void Runtime::complete(Job& j, Status status, ToolResult result) {
     if (j.terminal)

@@ -32,6 +32,7 @@ struct Http {
     static std::unique_ptr<Http> start(Session&, Operation, const LLMConfig&, std::string, bool);
 };
 using Clock = std::chrono::steady_clock;
+class ScreenCapture;
 class Runtime {
     Session& session;
     ModuleConfig config;
@@ -39,6 +40,8 @@ class Runtime {
     McpRuntime mcp;
     std::map<std::string, Skill> skills;
     std::map<std::string, std::string> activeSkills;
+    std::shared_ptr<ScreenCapture> capture;
+    bool available(const std::string&) const;
     std::map<std::string, Tool> registry;
     std::deque<std::string> retained;
     struct SearchPage {
@@ -60,7 +63,6 @@ class Runtime {
         size_t index = 0;
         uint64_t revision = 0;
         Clock::time_point deadline;
-        std::string display;
         std::future<std::pair<Decision, std::string>> checks;
         std::future<ToolResult> task;
         bool waiting = false, terminal = false;

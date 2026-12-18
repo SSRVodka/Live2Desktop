@@ -1,5 +1,6 @@
 #include "agent/config.h"
 #include "agent/openai.h"
+#include "tools/platform.h"
 #include <nlohmann/json.hpp>
 #include <fstream>
 #include <cstdlib>
@@ -99,8 +100,14 @@ ModuleConfig ModuleConfig::parse(const std::string& text, std::filesystem::path 
         auto tools = root.value("tools", Json::object());
         out.persist = root.value("history", Json::object()).value("enabled", true);
         out.search = tools.value("history_search", Json::object()).value("enabled", true);
-        out.shell = tools.value("shell", Json::object()).value("enabled", false);
-        out.screenshot = tools.value("screenshot", Json::object()).value("enabled", false);
+        out.shell = tools.value("shell", Json::object()).value("enabled", false) && agent::shellAvailable();
+        auto capture = tools.value("screenshot", Json::object());
+        out.screenshot = capture.value("enabled", false);
+        out.waylandCapture = capture.value("wayland", "portal");
+        check(out.waylandCapture == "portal" || out.waylandCapture == "grim", "tools.screenshot.wayland");
+#ifndef AGENT_SCREENSHOT
+        out.screenshot = false;
+#endif
         if (root.contains("logging")) {
             using agent::EventLevel;
             path = "logging.event_level";

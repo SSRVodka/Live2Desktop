@@ -222,9 +222,15 @@ Skill activation lasts for the current task. Retaining a tool schema across turn
 
 The `shell` tool takes `command` and an optional `timeout_ms` (10 seconds by default, clamped to 10–30,000 ms). A completed process returns `exit_code` and combined `output`. Nonzero exit status marks the call failed. Cancellation, timeout and output above 64 KiB stop execution. Windows PowerShell accepts up to 12,000 UTF-16 code units per command.
 
-The `screenshot` tool takes `{}` and returns a PNG attachment up to 16 MiB. Windows also limits capture to 33,554,432 pixels. A change of capture target invalidates pending approval. See [platform requirements](configuration.md#skills-and-tools).
+The `screenshot` tool takes `{}` and returns a PNG attachment up to 16 MiB. Windows and PipeWire also limit capture to 33,554,432 pixels. A change of capture target invalidates pending approval. See [platform requirements](configuration.md#skills-and-tools).
 
-All three implementations and their platform code live in libagent. Live2Desktop displays their events. A host may register additional tools backed by physical capabilities, including avatar motions. A headless build can omit unavailable platform implementations.
+All three implementations and their platform code live in libagent. Live2Desktop displays their events. A host may register additional tools backed by physical capabilities, including avatar motions. Headless builds exclude capture. The registry reserves `screenshot` and `shell` even when unavailable. Session setup checks the requested capabilities and each call rechecks availability after approval.
+
+### Wayland authorization
+
+With screenshots enabled, opening a libagent session starts an asynchronous [ScreenCast portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.ScreenCast.html) request on a worker thread. Live2Desktop opens one session at startup and shares it across turns, chat windows and character switches. An embedding host should keep the same session open to reuse its grant.
+
+The portal selects one monitor and supplies a restricted PipeWire connection. No restore token is saved. The tool becomes discoverable after the stream is ready. Each approved call activates the stream to read a frame, returns a PNG and pauses the stream. The runtime closes pending requests and releases the stream when the session ends. Revocation removes the tool from subsequent model requests. Hook decisions and the attachment policy still apply to each call.
 
 ## Configuration
 
@@ -273,7 +279,7 @@ This example assumes a local chat service, an existing prompt file and a skills 
   "skills": { "directories": ["skills"] },
   "tools": {
     "history_search": { "enabled": true },
-    "screenshot": { "enabled": false },
+    "screenshot": { "enabled": false, "wayland": "portal" },
     "shell": { "enabled": false }
   },
   "mcp": { "enabled": false, "servers": {} },

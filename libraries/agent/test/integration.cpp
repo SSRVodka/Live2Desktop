@@ -1,4 +1,5 @@
 #include "agent/runtime.h"
+#include "../tools/platform.h"
 #include "agent/openai.h"
 #include <nlohmann/json.hpp>
 #include <fstream>
@@ -371,6 +372,28 @@ void images(const fs::path& root) {
     CHECK(s->submit("follow-up") && host.input.size() == 3);
     s->cancel();
 }
+void unavailable() {
+    auto cfg = ModuleConfig::parse(R"({"tools":{"screenshot":{"enabled":true},"shell":{"enabled":true}}})");
+    cfg.persist = false;
+    CHECK(cfg.shell == shellAvailable());
+#ifdef AGENT_HEADLESS
+    CHECK(!cfg.screenshot);
+    cfg.screenshot = true;
+#elif defined(__linux__)
+    setenv("WAYLAND_DISPLAY", "/nonexistent/agent-test-socket", 1);
+#else
+    // Never request a real desktop in an unattended test.
+    cfg.screenshot = false;
+#endif
+    Host host;
+    auto s = Agent(cfg).openSession("missing", &host, &host);
+    CHECK(!s->addTool({"screenshot", "", "{}", [](auto&, auto&) { return ToolResult{}; }}));
+    CHECK(invoke(*s, "screenshot").status == Status::Denied);
+    CHECK(invoke(*s, "discover_tools").result.find("screenshot") == std::string::npos);
+    CHECK(invoke(*s, "history_search").status == Status::Completed);
+    CHECK(s->submit("list") && host.tools.find("screenshot") == std::string::npos);
+    s->reply(host.current, "ok");
+}
 void history(const fs::path& root) {
     auto dir = root / "skills" / "explain";
     fs::create_directories(dir);
@@ -462,9 +485,17 @@ void history(const fs::path& root) {
     const char* sleep = "Start-Sleep -Seconds 10";
     const char* large = "Write-Output ('a' * 70000)";
 #endif
-    auto enabled = Agent(opts).openSession("enabled");
+    auto enabled = Agent(opts).openSession("enabled", &host, &host);
     CHECK(invoke(*enabled, "screenshot").status == Status::Denied);
     CHECK(invoke(*enabled, "discover_tools").result.find("screenshot") == std::string::npos);
+    CHECK(!enabled->addTool({"shell", "", "{}", [](auto&, auto&) { return ToolResult{}; }}));
+    if (!shellAvailable()) {
+        CHECK(invoke(*enabled, "shell", Json{{"command", command}}.dump()).status == Status::Denied);
+        CHECK(invoke(*enabled, "discover_tools").result.find("shell") == std::string::npos);
+        CHECK(enabled->submit("list") && host.tools.find("shell") == std::string::npos);
+        enabled->reply(host.current, "ok");
+        return;
+    }
     auto deny = enabled->hooks().before("shell", [](auto&) { return Decision::Deny; });
     CHECK(invoke(*enabled, "shell", Json{{"command", command}}.dump()).status == Status::Denied);
     deny.reset();
@@ -491,7 +522,37 @@ void history(const fs::path& root) {
     CHECK(oversized.status == Status::Failed && oversized.result.find("output limit") != std::string::npos);
 #endif
 }
-#ifdef __linux__
+#if defined(__linux__) && !defined(AGENT_HEADLESS)
+void portal(const fs::path& work) {
+    CHECK(std::getenv("WAYLAND_DISPLAY") && std::string(std::getenv("WAYLAND_DISPLAY")) == "agent-test");
+    CHECK(std::getenv("XDG_RUNTIME_DIR") && work == std::getenv("XDG_RUNTIME_DIR"));
+    ModuleConfig settings;
+    settings.screenshot = true;
+    Host host;
+    auto listed = [](Session& s) {
+        return invoke(s, "discover_tools").result.find("screenshot") != std::string::npos;
+    };
+    for (int i : {1, 2}) {
+        auto s = Agent(settings).openSession("pending", &host, &host);
+        until(*s, [&] { return exists(work / std::to_string(i)); });
+        CHECK(!listed(*s) && invoke(*s, "screenshot").status == Status::Denied);
+    }
+    auto s = Agent(settings).openSession("granted", &host, &host);
+    until(*s, [&] { return listed(*s); });
+    for (int i = 0; i < 2; ++i) {
+        CHECK(s->submit("show"));
+        s->reply(host.current, "", {{"screen", "screenshot", "{}"}});
+        until(*s, [&] { return !s->usingTools(); });
+        const auto& images = host.input.back().attachments;
+        CHECK(images.size() == 1 && images.front().format == "image/png");
+        CHECK(images.front().bytes.substr(16, 8) == std::string("\0\0\0\x60\0\0\0\x40", 8));
+        s->reply(host.current, "done");
+    }
+    std::ofstream(work / "revoke").close();
+    until(*s, [&] { return !listed(*s); });
+    CHECK(invoke(*s, "screenshot").status == Status::Denied);
+    CHECK(s->submit("after revocation") && host.tools.find("screenshot") == std::string::npos);
+}
 void screenshot() {
     // Only called by CTest inside a separate, authenticated Xvfb display.
     CHECK(std::getenv("DISPLAY") && std::getenv("XAUTHORITY") && !std::getenv("WAYLAND_DISPLAY"));
@@ -526,7 +587,11 @@ int main(int argc, char** argv) {
     auto root = fs::temp_directory_path() /
                 ("agent-test-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     try {
-#ifdef __linux__
+#if defined(__linux__) && !defined(AGENT_HEADLESS)
+        if (argc == 3 && std::string(argv[1]) == "--portal") {
+            portal(argv[2]);
+            return 0;
+        }
         if (argc == 2 && std::string(argv[1]) == "--xvfb") {
             screenshot();
             return 0;
@@ -539,6 +604,7 @@ int main(int argc, char** argv) {
         closeDuringCallback();
         actions();
         images(root);
+        unavailable();
         history(root);
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';
