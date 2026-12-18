@@ -59,21 +59,19 @@ A conversation has a durable ID. Opening it creates a live session. Each accepte
 See the [event guide](interaction.md) for ordering, interruption and subscription recovery. A host uses `Agent` for setup, `Session` for commands and snapshots, and hooks to observe or influence specific operations. The extension API registers implementations with the agent. Live2Desktop uses these interfaces without reaching into the database or runtime.
 
 ```cpp
-auto agent = Agent::open("agent.json");
-auto session = agent.openSession("default");
-
-auto messages = session.on<MessageCommitted>([](const auto& event) {
-    queueTextForDisplay(event.messageId, event.text);
+auto limit = session.hooks().before("history_search", [](agent::Request& call) {
+    // Narrow the request before any access decisions.
+    return agent::Decision::Allow;
 });
-
-auto workflow = session.prepare<HistorySearch>([](const auto& request) {
-    return request.limit > 5 ? request.withLimit(5) : request;
+auto policy = session.hooks().authorize("screenshot", [](const agent::Request&) {
+    return agent::Decision::RequireApproval;
 });
-
-auto policy = agent.before<ToolInvocation>([](const auto& request) {
-    return request.name == "screenshot" ? Decision::RequireApproval : Decision::Allow;
+auto audit = session.hooks().after("screenshot", [](const agent::Outcome& result) {
+    recordOutcome(result.id, result.status);
 });
-
+auto events = session.hooks().on(agent::Kind::TextCommitted, [](const agent::Event& event) {
+    queueTextForDisplay(event.payload);
+});
 session.submit("Find our earlier notes about the diagram.");
 ```
 
@@ -81,17 +79,13 @@ Keep each C++ registration handle alive for as long as the hook should run. Remo
 
 ### Hook contracts
 
-Hosts can tailor how a task proceeds, control access to an operation and observe the outcome. Each registration has a distinct role.
-
-| Hook | Receives | May return or do |
+| Hook | When | Contract |
 |---|---|---|
-| `prepare<T>` | A typed draft before execution | Keep the draft, adjust permitted fields or stop this step. For example, limit a history search to five matches. |
-| `before<T>` | The final validated request and trusted caller context | Allow, deny or require host approval. A policy can narrow existing permissions. |
-| `on<T>` | An immutable event after a state transition | Update a view or enqueue a separate command. Each new command goes through its own checks. |
+| `before` | Before dispatch | Edit arguments, allow, deny or request approval. Register a read-only policy with `authorize` in the final validation phase of this hook. |
+| `after` | Once an attempted operation reaches a terminal outcome | Observe success, denial, failure or cancellation. A follow-up starts a separate command. |
+| `on` | Whenever a matching event occurs | Observe deltas, media, state changes or progress, including events with no paired operation. |
 
-In the example, the session limits search results. The agent-wide policy requires confirmation if an enabled screenshot tool is requested. With screenshots disabled, the request stops before the host sees a confirmation prompt.
-
-The [workflow and access rules](interaction.md#workflow-and-access-control) define ordering, approval lifetime and failure behavior. The initial customization points cover tool invocations and physical actions. Access checks also protect reads and disclosure of stored content. Critical workflow steps use the runtime's command path so a slow observer or a missed progress event cannot skip a required check.
+All edits precede authorization, regardless of registration order. Validate the resulting arguments and freeze the target before collecting approvals. Approval for one request never applies to an edited request. Asynchronous dispatch and completion have separate operation IDs. See [workflow and access rules](interaction.md#workflow-and-access-control).
 
 ### Event contract
 

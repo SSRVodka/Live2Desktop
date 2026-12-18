@@ -26,7 +26,7 @@ A session can outlive any chat window or character. Opening a view reads the cur
 > | [SCXML](https://www.w3.org/TR/scxml/) | Concurrent state regions and ordered transitions | Generation can end while playback continues. Finish one transition before processing the next event. |
 > | [CloudEvents](https://github.com/cloudevents/spec/blob/main/cloudevents/spec.md) | Source-scoped event identity | Correlate operations within a session and reject duplicate frame sequences. |
 
-A command requests work. An event reports a fact after the session has applied a transition. Workflow hooks shape pending work. Access hooks determine whether it can proceed. Once execution begins, observers can report progress or submit a separate cancellation command.
+A command requests work. An event reports a fact after the session has applied a transition. The `before` hook shapes and gates pending work. The `after` hook receives its terminal outcome. Use `on` to subscribe to events such as text deltas. Once execution begins, observers can report progress or submit a separate cancellation command.
 
 ```mermaid
 flowchart TB
@@ -36,11 +36,12 @@ flowchart TB
     State --> View["Snapshot and sequenced event"]
     View --> Observers["Filtered observer queues"]
     State --> Request["Pending tool or physical action"]
-    Request --> Prepare["Check availability and prepare request"]
+    Request --> Prepare["Before hook edits"]
     Prepare --> Policy["Validate final arguments and check access"]
     Policy -->|Decision with operation ID| Queue
     State -->|Approved work| Execution["Tool or action"]
     Execution -->|Progress and result| Queue
+    State -->|Terminal outcome| After["After hook"]
 ```
 
 The session executor serializes transitions. It checks the operation ID and phase again when an asynchronous decision arrives. A callback can enqueue a command without reentering a transition. One pending permission decision leaves unrelated generation, playback and cancellation responsive.
@@ -50,8 +51,8 @@ The session executor serializes transitions. It checks the operation ID and phas
 Suppose a user asks the agent to capture a diagram and send it to a model for analysis. A desktop workflow can narrow the capture to the selected window. The host can ask for approval to capture that window and separately decide whether the image may leave the device. Approving capture alone grants no authority to transmit the image.
 
 1. **Identify the caller.** The host supplies the caller, session and permitted operations. Check tool availability and baseline permissions on every invocation, including direct calls, MCP calls and commands triggered by skills. A model or skill cannot assert the caller's identity.
-2. **Prepare the request.** Run agent-wide preparation hooks before session hooks, in registration order within each scope. Each sees the preceding draft. Only declared fields can change. Changing the operation or caller requires a new command. Stop if a required hook fails or times out.
-3. **Check access.** Resolve the target, validate the final arguments and freeze the request. Apply configured permissions and all applicable access hooks. Any denial stops the operation. Otherwise, a requirement for approval takes precedence over an allowance. Without a grant the operation is denied. A session hook cannot override a disabled capability or an agent-wide denial.
+2. **Apply edits.** Run agent-wide `before` edits before session edits, in registration order within each scope. Each sees the preceding draft. Only declared fields can change. Changing the operation or caller requires a new command. Stop if a required hook fails or times out.
+3. **Check access within the same before phase.** Resolve the target, validate the final arguments and freeze the request. Apply configured permissions and all applicable access hooks. Any denial stops the operation. Otherwise, a requirement for approval takes precedence over an allowance. Without a grant the operation is denied. A session hook cannot override a disabled capability or an agent-wide denial.
 4. **Resolve approval.** If required, show the host the operation, target and relevant parameters. Bind a single-use decision ID to the caller, session and frozen request. Only the affected operation waits. Deny on timeout, missing approval handler, handler failure or rejection. Cancellation or close invalidates outstanding decisions.
 5. **Dispatch once.** Check the active operation, target and permissions again immediately before execution. A changed target, argument or policy invalidates prior approval and requires fresh checks. Ignore late or duplicate replies. Report a denial without emitting a started event or invoking the implementation.
 
