@@ -22,7 +22,7 @@ class Model final : public Csm::CubismUserModel {
   public:
     Model();
     ~Model() override;
-    bool LoadAssets(const char* dir, const char* fileName, int width, int height);
+    bool LoadAssets(const char* dir, const char* metadataPath, int width, int height);
     AvatarCapabilities capabilities() const;
     void Update(float seconds, std::optional<float> speechRms);
     void Draw(Csm::CubismMatrix44& matrix);

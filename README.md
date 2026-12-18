@@ -21,7 +21,7 @@ cmake --build build --config Release --target Live2Desktop --parallel 4
 2. Open **Service settings**. Set `enabled` to `true` under `agent.model`, `agent.physical.hearing` (microphone) or `agent.physical.speech` (voice). Replace the sample endpoints, model names and voice with yours. For authentication, set `api_key_env` to an environment variable name or enter `api_key` directly in your personal settings. Direct keys are saved as plain text. Save and restart.
 3. Open **Chat**. Type a message or click **Record** and then **Stop**. With image input enabled, press `Ctrl+O` to attach a picture. Use `/say Hello` to try voice output or `/clear` to clear the conversation.
 
-Use **Load template** for a full example. Set `agent.logging.event_level` to `debug` to trace streaming events in the console.
+Use **Load template** for a full example. **Service settings** shows your [personal settings path](docs/dev/configuration.md#per-user-storage). Set `agent.logging.event_level` to `debug` to trace streaming events in the console.
 
 [Shell and screenshot tools](docs/dev/configuration.md#skills-and-tools) are off by default. Commands use Bash on Linux and Windows PowerShell on Windows. On Wayland, install GIO, PipeWire and libpng development files before building. When screenshots are enabled, choose a monitor once at startup. X11 uses ImageMagick’s `import`. Windows uses built-in capture.
 

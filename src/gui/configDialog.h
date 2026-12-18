@@ -33,6 +33,6 @@ class ConfigDialog : public QDialog, public Ui::configDialog {
     void refresh();
     void save(nlohmann::json next);
     QString directory;
-    std::string path;
+    QString path;
     nlohmann::json document;
 };

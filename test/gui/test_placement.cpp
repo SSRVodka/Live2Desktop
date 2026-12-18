@@ -1,9 +1,9 @@
+#include "../profile.h"
 #include "utils/platformWindowManager.h"
 #include <QApplication>
 #include <QSettings>
 #include <QLocalServer>
 #include <QLocalSocket>
-#include <QTemporaryDir>
 #include <QTest>
 #include <QWidget>
 #define CHECK(x)                                                                                             \
@@ -15,10 +15,18 @@
     } while (0)
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
-    QTemporaryDir dir;
+    TestProfile dir;
     CHECK(dir.isValid());
-    QSettings::setDefaultFormat(QSettings::IniFormat);
-    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
+#ifdef Q_OS_WIN
+    CHECK(paths::configDir().startsWith(QDir::fromNativeSeparators(qEnvironmentVariable("APPDATA")) + "/"));
+    CHECK(paths::dataDir().startsWith(QDir::fromNativeSeparators(qEnvironmentVariable("LOCALAPPDATA")) + "/"));
+    CHECK(paths::stateDir() == paths::dataDir() && paths::runtimeDir() == paths::dataDir());
+#else
+    CHECK(paths::stateDir() == dir.filePath("state/" + app.applicationName()));
+    qputenv("XDG_STATE_HOME", "relative");
+    CHECK(paths::stateDir() == QDir::homePath() + "/.local/state/" + app.applicationName());
+    qputenv("XDG_STATE_HOME", dir.filePath("state").toUtf8());
+#endif
     CHECK(PlatformWindowManager::visible({4000, 5, 100, 600}, {10, 30, 500, 400}) ==
           QRect(410, 30, 100, 400));
 #ifdef Q_OS_LINUX
@@ -28,7 +36,7 @@ int main(int argc, char** argv) {
     QLocalServer server, events;
     CHECK(QDir().mkpath(path) && server.listen(path + ".socket.sock") &&
           events.listen(path + ".socket2.sock"));
-    QSettings config(QSettings::IniFormat, QSettings::UserScope, "SSRVodka Inc.", "Live2Desktop");
+    auto config = paths::state();
     config.beginGroup("avatar/hyprland");
     QRect saved(110, 70, 320, 310);
     config.setValue("output", "missing");

@@ -85,12 +85,31 @@ Direct keys are stored in plain text. Use the personal file shown in **Service s
 
 ## Current desktop build
 
-Open **Service settings** in the tray. The editor displays the per-user path under `QStandardPaths::AppConfigLocation`. **Load template** inserts the [shipped settings](../../config/settings.json) into the editor and supports Undo. Save and restart to apply changes.
+Open **Service settings** in the tray. The editor displays the personal settings path. On first use, the desktop reads an [embedded template](../../config/settings.json). Saving creates the personal file. **Load template** restores the example in the editor and supports Undo. Save and restart to apply changes.
 
-Under `agent`, enable `model`, `physical.hearing` or `physical.speech`. Enter the corresponding service endpoints, model names and voice. Use `model.extra_body` for provider parameters, `prompt.files` and `prompt.text` for system instructions, and `logging.event_level` for diagnostics. The desktop keeps history under `QStandardPaths::AppDataLocation`. Use `/compact` to update the checkpoint or `/clear` to erase this conversation.
+Under `agent`, enable `model`, `physical.hearing` or `physical.speech`. Enter the corresponding service endpoints, model names and voice. Use `model.extra_body` for provider parameters, `prompt.files` and `prompt.text` for system instructions, and `logging.event_level` for diagnostics. Use `/compact` to update the checkpoint or `/clear` to erase this conversation.
+
+## Per-user storage
+
+Each directory below contains a `Live2Desktop` subdirectory. The desktop follows the [XDG base directory specification](https://specifications.freedesktop.org/basedir/latest/) on Linux and uses [Windows known folders](https://learn.microsoft.com/en-us/windows/win32/shell/knownfolderid) through Qt. Empty or relative XDG values use the defaults.
+
+| Contents | Linux base and default | Windows base |
+|---|---|---|
+| `settings.json`, `appearance.ini` | `$XDG_CONFIG_HOME` or `~/.config` | `%APPDATA%` |
+| `state.ini` | `$XDG_STATE_HOME` or `~/.local/state` | `%LOCALAPPDATA%` |
+| `history.db`, `attachments/`, `models/` | `$XDG_DATA_HOME` or `~/.local/share` | `%LOCALAPPDATA%` |
+| `app.lock` while running | `$XDG_RUNTIME_DIR` or Qt's private runtime directory, with the state directory as a fallback | `%LOCALAPPDATA%` |
+
+The desktop records the last character, chat and avatar geometry, and [Hyprland monitor and placement](hyprland.md) in `state.ini`. When the saved character is missing from the installed catalog, the first entry is selected.
+
+The installation can be read-only. Both the editor and renderer prefer `models/<name>.model3.json` in the data directory when present. The first edit creates this override. Assets referenced by the file still resolve from the installed model directory. Remove the override with the app closed to restore the bundled metadata. Standalone libagent uses the data directory chosen by its host.
+
+### Changing installations
+
+Existing files stay in place. On Windows, close the app before copying existing `settings.json` and `appearance.ini` from the local folder to the roaming folder. Keep any relative agent files with them. To retain existing conversations, copy `history.db` and `attachments/` together from the roaming folder to the local folder. Back up any destination files first. On both platforms, select the character and position the windows once to save new restart state.
 
 ## Appearance
 
-The desktop stores theme choices, imported themes and chat geometry in `appearance.ini` beside the user settings file. They apply independently of agent and speech settings. The initial theme is Dark. Open **Appearance** from the tray or the chat menu to switch themes, import JSON or export the current theme.
+The desktop stores theme choices and imported themes in `appearance.ini` beside the user settings file. They apply independently of agent and speech settings. The initial theme is Dark. Open **Appearance** from the tray or the chat menu to switch themes, import JSON or export the current theme.
 
 An exported file contains a `name` of up to 48 characters, `radius` from 0 to 24, `fontSize` from 12 to 22 and a `colors` object. Specify every color in `#RRGGBB` form. The color keys are `background`, `surface`, `text`, `secondaryText`, `accent`, `userBubble`, `assistantBubble`, `border` and `error`. Choose a distinct name when editing a built-in theme. Light and Dark are reserved. Importing an existing custom name updates that theme. A malformed file leaves the current theme in place.

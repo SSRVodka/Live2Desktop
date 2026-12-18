@@ -1,5 +1,6 @@
 #include "utils/platformWindowManager.h"
 #include "utils/consts.h"
+#include "config/paths.h"
 #include <QApplication>
 #include <QEvent>
 #include <QJsonArray>
@@ -7,12 +8,10 @@
 #include <QLocalSocket>
 #include <QRegularExpression>
 #include <QScreen>
-#include <QSettings>
 #include <utility>
 #include <QWidget>
 namespace {
 constexpr auto role = "Live2Desktop Avatar";
-constexpr auto org = "SSRVodka Inc.";
 Qt::WindowFlags normal(bool hypr) {
     Qt::WindowFlags flags = Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::Tool;
     if (!hypr)
@@ -46,9 +45,8 @@ void PlatformWindowManager::attach(QWidget* window) {
         directory = qEnvironmentVariable("XDG_RUNTIME_DIR") + "/hypr/" + signature + "/";
     widget->setWindowTitle(role);
     widget->setWindowFlags(normal(isHyprland()));
-    QSettings settings(QSettings::defaultFormat(), QSettings::UserScope, org, appName);
     if (!isHyprland()) {
-        auto bytes = settings.value("avatar/geometry").toByteArray();
+        auto bytes = paths::state().value("avatar/geometry").toByteArray();
         if (!bytes.isEmpty()) {
             const bool restored = widget->restoreGeometry(bytes);
             auto* screen = restored ? QGuiApplication::screenAt(widget->geometry().center()) : nullptr;
@@ -103,8 +101,7 @@ void PlatformWindowManager::beforeClose(std::function<void()> callback) {
 void PlatformWindowManager::save() {
     if (!isHyprland()) {
         if (!editing)
-            QSettings(QSettings::defaultFormat(), QSettings::UserScope, org, appName)
-                .setValue("avatar/geometry", widget->saveGeometry());
+            paths::state().setValue("avatar/geometry", widget->saveGeometry());
     } else if (!restoring) {
         dirty = true;
         schedule(0);
@@ -208,7 +205,7 @@ void PlatformWindowManager::reconcile(QJsonObject window, QByteArray monitors) {
         return;
     }
     QRect actual(at[0].toInt(), at[1].toInt(), size[0].toInt(), size[1].toInt());
-    QSettings settings(QSettings::defaultFormat(), QSettings::UserScope, org, appName);
+    auto settings = paths::state();
     settings.beginGroup("avatar/hyprland");
     const auto output = settings.value("output").toString();
     auto saved = settings.value("rect").toRect();

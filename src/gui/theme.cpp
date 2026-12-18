@@ -1,4 +1,5 @@
 #include "theme.h"
+#include "config/paths.h"
 #include <QApplication>
 #include <QFileDialog>
 #include <QJsonDocument>
@@ -7,12 +8,11 @@
 #include <QMessageBox>
 #include <QSaveFile>
 #include <QSettings>
-#include <QStandardPaths>
 #include <optional>
 
 namespace {
 QString path() {
-    return QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation) + "/appearance.ini";
+    return paths::configDir() + "/appearance.ini";
 }
 const QMap<QString, QColor Theme::*> colors{{"background", &Theme::background},
                                             {"surface", &Theme::surface},

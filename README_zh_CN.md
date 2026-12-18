@@ -21,7 +21,7 @@ cmake --build build --config Release --target Live2Desktop --parallel 4
 2. 打开 **Service settings**，将所需服务的 `enabled` 设为 `true`。可分别启用 `agent.model`（聊天）、`agent.physical.hearing`（语音转写）和 `agent.physical.speech`（语音合成）。按需修改服务地址、模型名称和音色。需要密钥时，在 `api_key_env` 中填写环境变量名，或在个人设置的 `api_key` 中直接填写密钥。直接填写的密钥将以明文保存。保存并重启。
 3. 打开 **Chat**，输入消息，或点击 **Record** 录音，再点击 **Stop** 发送。启用图片输入后，按 `Ctrl+O` 添加图片。输入 `/say 你好` 试听语音，输入 `/clear` 清空对话。
 
-点击 **Load template** 加载完整示例。将 `agent.logging.event_level` 设为 `debug`，可在控制台查看流式事件。
+点击 **Load template** 加载完整示例。可在 **Service settings** 中查看[个人配置文件路径](docs/dev/configuration.md#per-user-storage)。将 `agent.logging.event_level` 设为 `debug`，可在控制台查看流式事件。
 
 [命令行和截图工具](docs/dev/configuration.md#skills-and-tools)默认关闭。Linux 使用 Bash，Windows 使用 Windows PowerShell。在 Wayland 下使用截图功能，请在编译前安装 GIO、PipeWire 和 libpng 的开发文件。启用截图后，每次启动时选择一次显示器即可。X11 截图需要 ImageMagick 的 `import`。Windows 使用系统自带的截图接口。
 

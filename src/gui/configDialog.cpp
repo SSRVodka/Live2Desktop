@@ -1,8 +1,11 @@
 #include "gui/configDialog.h"
 #include "config/jsonFile.h"
+#include "config/paths.h"
+#include "drivers/resourceLoader.h"
 #include "utils/consts.h"
 #include <QDir>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QMessageBox>
 
 using nlohmann::json;
@@ -12,9 +15,9 @@ ConfigDialog::ConfigDialog(QWidget* parent) : QDialog(parent) { setupUi(this); }
 void ConfigDialog::setCurrentModel(const QString& name) {
     currentModelName->setText(name);
     directory = RESOURCE_ROOT_DIR + name + "/";
-    path = (directory + name + ".model3.json").toStdString();
+    path = paths::modelOverride(name);
     try {
-        auto root = readJson(path);
+        auto root = readJson(modelMetadata(name.toStdString()));
         auto& refs = root.at("FileReferences");
         for (const auto group : {"Expressions", "Idle", "TapBody"}) {
             auto& entries = std::string(group) == "Expressions" ? refs[group] : refs["Motions"][group];
@@ -50,7 +53,7 @@ void ConfigDialog::refresh() {
 }
 
 void ConfigDialog::save(json next) {
-    if (!writeJson(path, next)) {
+    if (!QDir().mkpath(QFileInfo(path).absolutePath()) || !writeJson(path.toStdString(), next)) {
         QMessageBox::warning(this, appName, tr("Could not save model changes."));
         return;
     }

@@ -1,5 +1,5 @@
 #include "config/settings.h"
-#include <QStandardPaths>
+#include "config/paths.h"
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -25,7 +25,7 @@ static QString starterSettings() {
 
 namespace settings {
 QString path() {
-    return QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation) + "/settings.json";
+    return paths::configDir() + "/settings.json";
 }
 QString read() {
     QFile f(path());
@@ -39,20 +39,21 @@ ModuleConfig load(QString& warning) {
     warning.clear();
     ModuleConfig settings;
     try {
-        settings = ModuleConfig::parse(read().toStdString(), QFileInfo(path()).absolutePath().toStdString());
+        settings = ModuleConfig::parse(read().toStdString(),
+                                       std::filesystem::u8path(paths::configDir().toStdString()));
         for (auto& error : settings.resolveCredentials())
             warning += QString::fromStdString(error) + "\n";
     } catch (const std::exception& e) {
         warning = QString::fromUtf8(e.what());
     }
-    settings.dataDirectory = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation).toStdString();
+    settings.dataDirectory = std::filesystem::u8path(paths::dataDir().toStdString());
     return settings;
 }
 void save(const QString& text) {
     const auto bytes = text.toUtf8();
-    ModuleConfig::parse(bytes.toStdString(), QFileInfo(path()).absolutePath().toStdString());
+    ModuleConfig::parse(bytes.toStdString(), std::filesystem::u8path(paths::configDir().toStdString()));
     QSaveFile file(path());
-    if (!QDir().mkpath(QFileInfo(path()).absolutePath()) || !file.open(QIODevice::WriteOnly))
+    if (!QDir().mkpath(paths::configDir()) || !file.open(QIODevice::WriteOnly))
         throw std::runtime_error("Cannot open settings.json for writing");
 #ifdef Q_OS_UNIX
     if (!file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner))

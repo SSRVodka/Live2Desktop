@@ -210,7 +210,7 @@ add_custom_command(
   TARGET ${APP_NAME}
   POST_BUILD
   COMMAND ${CMAKE_COMMAND} "-Ddestination=$<TARGET_FILE_DIR:${APP_NAME}>"
-      "-Dtemplate=${PROJECT_SOURCE_DIR}/config/settings.json" "-Dresources=${RES_PATH}"
+      "-Dresources=${RES_PATH}"
       -P "${PROJECT_SOURCE_DIR}/cmake/stage.cmake"
   COMMAND ${CMAKE_COMMAND} -E copy_directory ${PROJECT_SHADER_PATH} $<TARGET_FILE_DIR:${APP_NAME}>/ProjectShaders
   COMMAND ${CMAKE_COMMAND} -E copy_directory ${FRAMEWORK_SHADER_PATH} $<TARGET_FILE_DIR:${APP_NAME}>/FrameworkShaders
@@ -240,7 +240,6 @@ install(TARGETS Live2Desktop RUNTIME DESTINATION bin COMPONENT Desktop)
 install(DIRECTORY "${RES_PATH}/" DESTINATION bin/Resources COMPONENT Desktop)
 install(DIRECTORY "${FRAMEWORK_SHADER_PATH}/" DESTINATION bin/FrameworkShaders COMPONENT Desktop)
 install(DIRECTORY "${PROJECT_SHADER_PATH}/" DESTINATION bin/ProjectShaders COMPONENT Desktop)
-install(FILES config/settings.json DESTINATION bin/config COMPONENT Desktop)
 if(UNIX AND BUILD_SHARED_LIBS)
   set_target_properties(Live2Desktop PROPERTIES BUILD_WITH_INSTALL_RPATH ON INSTALL_RPATH "$ORIGIN/../lib")
   foreach(dep IN ITEMS utils modulehotkey mcp agent)

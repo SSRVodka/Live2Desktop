@@ -42,7 +42,7 @@ History::History(const ModuleConfig& cfg, const std::string& id, std::vector<Mes
     assets = cfg.dataDirectory / "attachments" / id;
     std::filesystem::create_directories(assets);
     try {
-        require(sqlite3_open((cfg.dataDirectory / "history.db").string().c_str(), &db) == SQLITE_OK);
+        require(sqlite3_open((cfg.dataDirectory / "history.db").u8string().c_str(), &db) == SQLITE_OK);
         sqlite3_busy_timeout(db, 1500);
         exec(db,
              "CREATE TABLE IF NOT EXISTS records(session TEXT,id INTEGER,body TEXT,continuation TEXT,PRIMARY "

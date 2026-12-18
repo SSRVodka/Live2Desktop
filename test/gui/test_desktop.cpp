@@ -1,3 +1,4 @@
+#include "../profile.h"
 #include "gui/animeWidget.h"
 #include "agent/provider.h"
 #include "gui/chatBox.h"
@@ -14,7 +15,6 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <iostream>
-#include <QTemporaryDir>
 #include <QTest>
 #include <filesystem>
 
@@ -89,11 +89,12 @@ int main(int argc, char** argv) {
     QApplication app(argc, argv);
     namespace fs = std::filesystem;
     const auto original = fs::current_path();
-    QTemporaryDir temp;
+    TestProfile temp;
     CHECK(temp.isValid() && QDir::setCurrent(temp.path()));
 #ifdef Q_OS_LINUX
-    qputenv("XDG_CONFIG_HOME", temp.path().toUtf8());
-    CHECK(settings::path().startsWith(temp.path() + "/"));
+    CHECK(settings::path() == temp.filePath("config/" + app.applicationName() + "/settings.json"));
+    CHECK(paths::dataDir() == temp.filePath("data/" + app.applicationName()));
+#endif
     QString warning;
     auto initial = settings::load(warning);
     CHECK(!initial.llm && !initial.stt && !initial.tts && !initial.enableMcp && warning.isEmpty());
@@ -146,6 +147,7 @@ int main(int argc, char** argv) {
     } catch (const std::invalid_argument&) {
     }
     CHECK(settings::read() == voice);
+#ifdef Q_OS_LINUX
     auto originalFile = settings::path();
     qputenv("XDG_CONFIG_HOME", originalFile.toUtf8());
     try {
@@ -153,7 +155,7 @@ int main(int argc, char** argv) {
         CHECK(false);
     } catch (const std::runtime_error&) {
     }
-    qputenv("XDG_CONFIG_HOME", temp.path().toUtf8());
+    qputenv("XDG_CONFIG_HOME", temp.filePath("config").toUtf8());
     CHECK(settings::read() == voice);
 #endif
     fs::create_directory("Resources");
@@ -317,7 +319,17 @@ int main(int argc, char** argv) {
     CHECK(editor.motionList->count() > 0);
     editor.motionList->setCurrentRow(0);
     editor.motionRmBtn->click();
-    const auto edited = readJson(metadata);
+    const auto edited = readJson(paths::modelOverride("Hiyori").toStdString());
+    CHECK(!readJson(metadata).at("FileReferences").at("Motions").at("Idle").empty());
+    CHECK(QFile::remove(metadata));
+    ConfigDialog reopenedEditor;
+    reopenedEditor.setCurrentModel("Hiyori");
+    CHECK(reopenedEditor.motionList->count() == editor.motionList->count());
+    AnimeWidget changed;
+    changed.initialModel("Hiyori");
+    changed.show();
+    QTest::qWait(200);
+    CHECK(rendered(changed));
     CHECK(edited.at("FileReferences").at("Motions").at("Idle").empty());
     CHECK(edited.at("label") == "猫");
     CHECK(edited.at("FileReferences").at("Moc") == "Hiyori.moc3");

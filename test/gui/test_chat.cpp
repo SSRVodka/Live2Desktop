@@ -1,3 +1,4 @@
+#include "../profile.h"
 #include "gui/chatBox.h"
 #include "gui/theme.h"
 #include "modules/sessionAdapter.h"
@@ -13,8 +14,6 @@
 #include <QLineEdit>
 #include <QScrollBar>
 #include <QScreen>
-#include <QStandardPaths>
-#include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
 #include <thread>
@@ -29,12 +28,10 @@ using namespace agent;
     } while (0)
 
 int main(int argc, char** argv) {
-    QTemporaryDir dir;
-    CHECK(dir.isValid());
-    qputenv("XDG_CONFIG_HOME", dir.path().toUtf8());
     QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     QApplication app(argc, argv);
-    app.setApplicationName("Live2DesktopChatTest");
+    TestProfile dir;
+    CHECK(dir.isValid());
     auto& themes = ThemeManager::instance();
     themes.select("Dark");
     auto path = dir.filePath("theme.json");
@@ -164,6 +161,8 @@ int main(int argc, char** argv) {
     QTest::keyClick(view, Qt::Key_C, Qt::ControlModifier);
     CHECK(first.isValid() && bar->value() == 0 && copied == QApplication::clipboard()->text());
     chat.hide();
+    CHECK(paths::state().contains("chat/geometry"));
+    CHECK(!QSettings(paths::configDir() + "/appearance.ini", QSettings::IniFormat).contains("chat/geometry"));
     ChatBox reopened(adapter);
     auto work = chat.screen()->availableGeometry();
     CHECK(reopened.size() == chat.size().boundedTo(work.size()) && !reopened.inputEdit->isEnabled());

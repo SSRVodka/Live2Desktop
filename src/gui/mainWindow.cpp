@@ -1,4 +1,3 @@
-#include <QtCore/QSettings>
 #include <QtCore/QPoint>
 #include <QtCore/QSize>
 #include <QInputDialog>

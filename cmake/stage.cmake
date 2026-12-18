@@ -1,8 +1,3 @@
-# Seed writable resources only on first use. Shader updates are versioned with the SDK.
-file(MAKE_DIRECTORY "${destination}/config")
-if(NOT EXISTS "${destination}/config/settings.json")
-    configure_file("${template}" "${destination}/config/settings.json" COPYONLY)
-endif()
 file(COPY "${resources}/" DESTINATION "${destination}/Resources" PATTERN "*.json" EXCLUDE)
 file(GLOB_RECURSE metadata RELATIVE "${resources}" "${resources}/*.json")
 foreach(entry IN LISTS metadata)

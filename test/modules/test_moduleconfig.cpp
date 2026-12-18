@@ -1,7 +1,8 @@
+#include "../profile.h"
 #include "agent/config.h"
 #include "config/jsonFile.h"
 #include "drivers/resourceLoader.h"
-#include <QTemporaryDir>
+#include <fstream>
 #include <iostream>
 #define CHECK(x)                                                                                             \
     do {                                                                                                     \
@@ -10,17 +11,29 @@
             return 1;                                                                                        \
         }                                                                                                    \
     } while (0)
-int main() {
-    QTemporaryDir dir;
+int main(int argc, char** argv) {
+    QCoreApplication app(argc, argv);
+    TestProfile dir;
+    CHECK(dir.isValid());
     const auto file = dir.filePath("test.json").toStdString();
     using Json = nlohmann::json;
     auto catalogData = Json::parse(R"({"model":["a","猫"],"systemtray":"tray.png","unknown":17})");
     ModelCatalog catalog;
     CHECK(writeJson(file, catalogData) && catalog.load(file) && !catalog.select("absent") &&
           catalog.select("猫"));
-    catalogData["userdata"]["current"] = "猫";
     CHECK(readJson(file) == catalogData);
-    CHECK(writeJson(file, nullptr) && !catalog.select("a") && catalog.current == "猫");
+    ModelCatalog restored;
+    CHECK(restored.load(file) && restored.current == "猫");
+    catalogData["model"] = {"a"};
+    CHECK(writeJson(file, catalogData) && restored.load(file) && restored.current == "a");
+    CHECK(writeJson(file, nullptr) && !restored.load(file) && restored.current == "a");
+    const auto base = std::filesystem::u8path(dir.path().toStdString());
+    const auto folder = base / std::filesystem::u8path("配置");
+    std::filesystem::create_directory(folder);
+    std::ofstream(folder / "agent.json") << R"({"prompt":{"files":["提示.md"]},"skills":{"directories":["skills"]}})";
+    std::ofstream(folder / std::filesystem::u8path("提示.md")) << "Hello";
+    auto external = ModuleConfig::parse(R"({"agent":"配置/agent.json"})", base);
+    CHECK(external.llm.system_prompt == "Hello\n" && external.skillRoots.at(0) == folder / "skills");
     Json j = {{"schema_version", 1}, {"agent", Json::object()}};
     CHECK(!ModuleConfig::parse(j.dump()).llm);
     auto rejected = [&] {

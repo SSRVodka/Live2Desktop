@@ -49,13 +49,11 @@ Model::~Model() {
     delete _modelSetting;
 }
 
-bool Model::LoadAssets(const char* dir, const char* fileName, int width, int height) {
+bool Model::LoadAssets(const char* dir, const char* metadataPath, int width, int height) {
     _modelHomeDir = dir;
 
     csmSizeInt size;
-    const csmString path = csmString(dir) + fileName;
-
-    csmByte* buffer = ToolFunctions::LoadFileAsBytes(path.GetRawString(), &size);
+    csmByte* buffer = ToolFunctions::LoadFileAsBytes(metadataPath, &size);
     if (buffer == nullptr) return false;
 
     const auto data = nlohmann::json::parse(buffer, buffer + size, nullptr, false);

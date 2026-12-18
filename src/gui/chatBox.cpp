@@ -4,6 +4,7 @@
 #include "config/settings.h"
 #include "modules/sessionAdapter.h"
 #include "utils/platformWindowManager.h"
+#include "config/paths.h"
 #include <QApplication>
 #include <QAbstractTextDocumentLayout>
 #include <QStyle>
@@ -18,9 +19,7 @@
 #include <QPainterPath>
 #include <QPushButton>
 #include <QScreen>
-#include <QSettings>
 #include <QShortcut>
-#include <QStandardPaths>
 #include <QVBoxLayout>
 using namespace agent;
 
@@ -97,9 +96,6 @@ QToolButton* button(const QString& label) {
     b->setAccessibleName(label);
     b->setCursor(Qt::PointingHandCursor);
     return b;
-}
-QString uiFile() {
-    return QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation) + "/appearance.ini";
 }
 } // namespace
 
@@ -237,7 +233,7 @@ ChatBox::ChatBox(SessionAdapter& owner, QWidget* parent) : QDialog(parent), adap
 
     auto area = (parent ? parent->screen() : QGuiApplication::primaryScreen())->availableGeometry();
     resize(QSize(420, 720).boundedTo(area.size()));
-    auto geometry = QSettings(uiFile(), QSettings::IniFormat).value("chat/geometry").toByteArray();
+    auto geometry = paths::state().value("chat/geometry").toByteArray();
     if (!geometry.isEmpty() && restoreGeometry(geometry)) {
         auto* display = QGuiApplication::screenAt(this->geometry().center());
         setGeometry(
@@ -250,7 +246,7 @@ ChatBox::ChatBox(SessionAdapter& owner, QWidget* parent) : QDialog(parent), adap
 }
 void ChatBox::saveGeometrySetting() {
     if (!isMinimized())
-        QSettings(uiFile(), QSettings::IniFormat).setValue("chat/geometry", saveGeometry());
+        paths::state().setValue("chat/geometry", saveGeometry());
 }
 void ChatBox::hideEvent(QHideEvent* event) {
     saveGeometrySetting();

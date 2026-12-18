@@ -75,7 +75,7 @@ void Runtime::discoverSkills() {
             auto file = entry.path() / "SKILL.md";
             if (!is_regular_file(file))
                 continue;
-            auto name = entry.path().filename().string();
+            auto name = entry.path().filename().u8string();
             if (!skills.emplace(name, Skill{entry.path(), description(front(file), name)}).second)
                 throw std::invalid_argument("Duplicate skill: " + name);
         }

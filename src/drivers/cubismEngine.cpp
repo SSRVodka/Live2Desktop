@@ -2,6 +2,7 @@
 #include "drivers/allocator.h"
 #include "drivers/model.h"
 #include "drivers/modelParameters.h"
+#include "drivers/resourceLoader.h"
 #include "drivers/tools.h"
 #include "utils/logger.h"
 #include <Rendering/OpenGL/CubismOffscreenManager_OpenGLES2.hpp>
@@ -36,7 +37,7 @@ class CubismEngine final : public AvatarEngine {
     bool load(const std::string& name, const Commit& commit) override {
         auto candidate = std::make_unique<Model>();
         const auto dir = RESOURCE_ROOT_DIR + name + "/";
-        if (!candidate->LoadAssets(dir.c_str(), (name + ".model3.json").c_str(), width, height)) return false;
+        if (!candidate->LoadAssets(dir.c_str(), modelMetadata(name).c_str(), width, height)) return false;
         if (commit && !commit()) return false;
         model = std::move(candidate);
         return true;

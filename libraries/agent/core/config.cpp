@@ -45,7 +45,7 @@ void parseEndpoint(const Json& j, Endpoint& service, bool live = false) {
 }
 std::string readFile(const std::filesystem::path& path) {
     std::ifstream f(path, std::ios::binary);
-    check(f.good(), "file " + path.string());
+    check(f.good(), "file " + path.u8string());
     return {std::istreambuf_iterator<char>(f), {}};
 }
 } // namespace
@@ -66,7 +66,7 @@ ModuleConfig ModuleConfig::parse(const std::string& text, std::filesystem::path 
         if (root.contains("agent")) {
             auto document = root.at("agent");
             if (document.is_string()) {
-                auto file = base / document.get<std::string>();
+                auto file = base / std::filesystem::u8path(document.get<std::string>());
                 base = file.parent_path();
                 document = Json::parse(readFile(file));
             }
@@ -81,12 +81,12 @@ ModuleConfig ModuleConfig::parse(const std::string& text, std::filesystem::path 
         path = "prompt";
         auto prompt = root.value("prompt", Json::object());
         for (auto& file : prompt.value("files", std::vector<std::string>{}))
-            out.llm.system_prompt += readFile(base / file) + "\n";
+            out.llm.system_prompt += readFile(base / std::filesystem::u8path(file)) + "\n";
         out.llm.system_prompt += prompt.value("text", "");
         path = "skills.directories";
         for (auto& directory :
              root.value("skills", Json::object()).value("directories", std::vector<std::string>{}))
-            out.skillRoots.push_back(base / directory);
+            out.skillRoots.push_back(base / std::filesystem::u8path(directory));
         path = "context";
         auto ctx = root.value("context", Json::object());
         auto compact = ctx.value("compact", Json::object());

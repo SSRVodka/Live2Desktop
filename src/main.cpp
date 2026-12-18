@@ -1,5 +1,6 @@
 #include <QApplication>
 #include "config/settings.h"
+#include "config/paths.h"
 #include <QDir>
 #include <QLockFile>
 #include <QMessageBox>
@@ -26,12 +27,14 @@ int main(int argc, char** argv) {
     app.setApplicationName(appName);
     ThemeManager::instance();
     QDir::setCurrent(QCoreApplication::applicationDirPath());
-    QLockFile lock("app.lock");
+    const auto runtime = paths::runtimeDir();
+    QLockFile lock(runtime + "/app.lock");
     lock.setStaleLockTime(0);
-    if (!lock.tryLock()) {
-        QMessageBox::critical(
-            nullptr, appName,
-            QObject::tr("Another instance is running or the application directory is read-only."));
+    if (!QDir().mkpath(runtime) || !lock.tryLock()) {
+        QMessageBox::critical(nullptr, appName,
+                              lock.error() == QLockFile::LockFailedError
+                                  ? QObject::tr("Another instance is running.")
+                                  : QObject::tr("Cannot create a lock in %1.").arg(runtime));
         return 1;
     }
     ModelCatalog catalog;
