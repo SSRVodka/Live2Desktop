@@ -2,7 +2,7 @@
 #include <QtCore/QPoint>
 #include <QtCore/QSize>
 #include <QtCore/QJsonDocument>
-#include <QtCore/qscopeguard.h>
+
 #include <QtCore/QJsonObject>
 #include <QtCore/QJsonValue>
 
@@ -18,7 +18,7 @@
 #include "gui/animeWidget.h"
 #include "gui/configDialog.h"
 #include "gui/mainWindow.h"
-#include "drivers/modelManager.h"
+
 #include "drivers/resourceLoader.h"
 
 #include "gui/chatBox.h"
@@ -144,67 +144,15 @@ void mainWindow::exitApp() {
 }
 
 void mainWindow::switchClicked(QAction* curAct) {
-    animeWidget->makeCurrent();
-    const auto release = qScopeGuard([this] { animeWidget->doneCurrent(); });
-    int counter = 0;
-    for(QAction *&i: modelList) {
-        if(i == curAct)
-            break;
-        counter++;
-    }
-
-    if (!resourceLoader::get_instance().setCurrentModel(counter)) {
-        stdLogger.Exception("Failed to change current model (unknown error).");
+    const int index = modelList.indexOf(curAct);
+    auto& catalog = resourceLoader::get_instance();
+    if (index >= 0 && animeWidget->switchModel(modelList[index]->text().toStdString())) {
+        catalog.setCurrentModel(index);
         return;
     }
-
-    QString m = resourceLoader::get_instance().getCurrentModelName();
-
-    if (
-        ModelManager::GetInstance()->ChangeScene(
-            (Csm::csmChar*)m.toStdString().c_str()
-        )
-    ) { return; }
-
-    /* Failed to switch to selected model, try other model(s). */
-    stdLogger.Warning(
-        QString("Failed to switch to selected model: %1, try other model(s).")
-        .arg(m)
-        .toStdString().c_str()
-    );
-
-    int _counter = 0;
-    for(const QString &item: resourceLoader::get_instance().getModelList()) {
-        if (_counter == counter) { ++_counter; continue; }
-        stdLogger.Warning(
-            QString("Try model: %1").arg(item)
-            .toStdString().c_str()
-        );
-        if(
-            ModelManager::GetInstance()->ChangeScene(
-                (Csm::csmChar*)item.toStdString().c_str()
-            )
-        ) {
-            QSystemTrayIcon::MessageIcon msgIcon = QSystemTrayIcon::MessageIcon::Warning;
-            this->systemTray->showMessage(
-                appName,
-                tr("Failed to switch to selected model. Load random available model instead."),
-                msgIcon, 5000
-            );
-            this->modelList[_counter]->setChecked(true);
-            resourceLoader::get_instance().setCurrentModel(_counter);
-            return;
-        }
-        _counter++;
-    }
-
-    QMessageBox::critical(
-        this, appName,
-        tr("Fatal resource error (unknown).")
-    );
-    stdLogger.Exception("No model available, app aborted.");
-    resourceLoader::get_instance().release();
-    this->app->exit(0);
+    if (auto* previous = modelList.value(catalog.getCurrentModelIndex()))
+        previous->setChecked(true);
+    QMessageBox::warning(this, appName, tr("Failed to load the selected model."));
 }
 
 void mainWindow::geoEditMode(bool enter) {

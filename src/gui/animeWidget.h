@@ -1,40 +1,33 @@
-/**
- * @file animeWidget.h
- * @brief This file defines a widget rendering models based on the QOpenGLWidget.
- * 
- * @author SSRVodka
- * @date   Feb 12, 2024
- */
-
 #pragma once
+#include <QElapsedTimer>
+#include <QOpenGLWidget>
+#include <memory>
+#include "core/avatar.h"
+#include "drivers/wavFileHandler.h"
 
-#include <AppOpenGLWrapper.hpp>
-#include <QtWidgets/QOpenGLWidget>
-
-/**
- * @class AnimeWidget
- * @brief A QOpenGLWidget based model rendering widget.
- */
 class AnimeWidget : public QOpenGLWidget {
     Q_OBJECT
 public:
-    AnimeWidget(QWidget *parent = 0);
-    ~AnimeWidget();
-
-    bool startLipSync(const std::string &filePath) const;
-
-private:
-    void cleanup();
-    bool initialized = false;
+    explicit AnimeWidget(QWidget* parent = nullptr);
+    ~AnimeWidget() override;
+    bool switchModel(const std::string& name);
+    bool startLipSync(const std::string& filePath);
+    void stopLipSync() { speech = {}; }
+    AvatarCapabilities capabilities() const;
 
 protected:
     void initializeGL() override;
     void paintGL() override;
     void resizeGL(int width, int height) override;
+    void mousePressEvent(QMouseEvent*) override;
+    void mouseReleaseEvent(QMouseEvent*) override;
+    void mouseMoveEvent(QMouseEvent*) override;
+    void timerEvent(QTimerEvent*) override { update(); }
 
-    void mousePressEvent(QMouseEvent *event) override;
-    void mouseReleaseEvent(QMouseEvent *event) override;
-    void mouseMoveEvent(QMouseEvent *event) override;
-    void timerEvent(QTimerEvent *event) override;
-    void closeEvent(QCloseEvent * e) override;
+private:
+    void cleanup();
+    QElapsedTimer clock;
+    WavFileHandler speech;
+    std::unique_ptr<AvatarEngine> engine;
+    bool dragging = false;
 };

@@ -158,12 +158,9 @@ set(MAIN_SRC
   icon.rc
 
   src/drivers/allocator.cpp
-  src/drivers/coreManager.cpp
-  src/drivers/eventHandler.cpp
+  src/drivers/cubismEngine.cpp
   src/drivers/model.cpp
-  src/drivers/modelManager.cpp
   src/drivers/modelParameters.cpp
-  src/drivers/renderer.cpp
   src/drivers/resourceLoader.cpp
   src/drivers/textureManager.cpp
   src/drivers/wavFileHandler.cpp
@@ -177,12 +174,9 @@ set(MAIN_SRC
 )
 set(MAIN_HEADERS
   src/drivers/allocator.h
-  src/drivers/coreManager.h
-  src/drivers/eventHandler.h
+  src/drivers/cubismEngine.h
   src/drivers/model.h
-  src/drivers/modelManager.h
   src/drivers/modelParameters.h
-  src/drivers/renderer.h
   src/drivers/resourceLoader.h
   src/drivers/textureManager.h
   src/drivers/wavFileHandler.h

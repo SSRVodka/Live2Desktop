@@ -15,6 +15,9 @@
 #include <ICubismModelSetting.hpp>
 
 #include "drivers/wavFileHandler.h"
+#include "drivers/textureManager.h"
+#include "core/avatar.h"
+#include <Motion/IParameterProvider.hpp>
 
 /**
  * @class Model
@@ -25,7 +28,7 @@
  *
  */
 class Model : public Csm::CubismUserModel {
-    friend class ModelManager;
+
 public:
 
     Model();
@@ -35,41 +38,11 @@ public:
      * @brief Generates a model from the directory and file path 
      *        where model3.json is located.
      */
-    bool LoadAssets(const Csm::csmChar* dir, const  Csm::csmChar* fileName);
-
-    /**
-     * @brief Rebuild the renderer.
-     *
-     */
-    void ReloadRenderer();
-
-    /**
-     * @brief Model update process. 
-     * 
-     * Determines the drawing state from the model parameters.
-     */
-    void Update();
-
-    /**
-     * @brief The process of drawing the model.
-     * 
-     * Pass the View-Projection matrix of the space in which to draw the model.
-     *
-     * @param[in]  matrix  View-Projection Matrix
-     */
+    bool LoadAssets(const char* dir, const char* fileName, int width, int height);
+    AvatarCapabilities capabilities() const;
+    void Update(float seconds, float speechRms);
     void Draw(Csm::CubismMatrix44& matrix);
 
-    /**
-     * @brief Allows models to read arbitrary external audio files directly to initiate lip-synchronization,
-     *  without the need for the audio always specified in the model's JSON file.
-     * 
-     * @param[in] filePath 16-bit wav audio source that can be loaded by `WavFileHandler`
-     * 
-     * @return if audio is successfully loaded
-     * 
-     * @see WavFileHandler
-     */
-    Csm::csmBool StartLipSync(const Csm::csmString& filePath);
 
     /**
      * @brief Starts playback of the motion specified by the argument.
@@ -131,7 +104,6 @@ public:
      */
     virtual Csm::csmBool HitTest(const Csm::csmChar* hitAreaName, Csm::csmFloat32 x, Csm::csmFloat32 y);
 
-    bool _motionUpdated = false;
 
 protected:
     /**
@@ -156,7 +128,7 @@ private:
     /**
      * @brief Load textures into the OpenGL texture unit.
      */
-    void SetupTextures();
+    bool SetupTextures();
 
     /**
      * @brief Load motion data in batches by group name.
@@ -188,7 +160,6 @@ private:
 
     Csm::ICubismModelSetting* _modelSetting;                        /**< Model Setting Information. */
     Csm::csmString _modelHomeDir;                                   /**< Directory where model settings are located. */
-    Csm::csmFloat32 _userTimeSeconds;                               /**< Totalized delta time [s]. */
     Csm::csmVector<Csm::CubismIdHandle> _eyeBlinkIds;               /**< Parameter ID for blink function set in the model. */
     Csm::csmVector<Csm::CubismIdHandle> _lipSyncIds;                /**< Parameter ID for lip-sync function set in the model. */
     Csm::csmMap<Csm::csmString, Csm::ACubismMotion*> _motions;      /**< List of loaded motions. */
@@ -202,9 +173,12 @@ private:
     const Csm::CubismId* _idParamEyeBallX;      /**< Parameter ID: ParamEyeBallX. */
     const Csm::CubismId* _idParamEyeBallY;      /**< Parameter ID: ParamEyeBallY. */
 
-    WavFileHandler _wavFileHandler; /**< wav file handler. */
-
+    bool _motionUpdated = false;
+    TextureManager textures;
+    struct Speech : Csm::IParameterProvider {
+        WavFileHandler motion;
+        float amplitude = 0;
+        bool Update(float seconds) override { return motion.Update(seconds); }
+        float GetParameter() override;
+    } speech;
 };
-
-
-

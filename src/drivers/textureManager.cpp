@@ -39,6 +39,7 @@ TextureManager::TextureInfo* TextureManager::CreateTextureFromPngFile(std::strin
         &height,
         &channels,
         STBI_rgb_alpha);
+    if (!png) { ToolFunctions::ReleaseBytes(address); return nullptr; }
     {
 
 #ifdef PREMULTIPLIED_ALPHA_ENABLE

@@ -9,6 +9,7 @@
 #pragma once
 
 #include <string>
+#include <cstdarg>
 
 #include <CubismFramework.hpp>
 
@@ -43,9 +44,7 @@ public:
     *
     * @return Delta time [ms]
     */
-    static Csm::csmFloat32 GetDeltaTime();
 
-    static void UpdateTime();
 
     /**
     * @brief Outputs a log message
@@ -92,8 +91,5 @@ public:
 private:
     static void PrintLogV(const Csm::csmChar* format, va_list args);
 
-    static double s_currentFrame;
-    static double s_lastFrame;
-    static double s_deltaTime;
 };
 

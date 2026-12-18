@@ -1,79 +1,76 @@
-#include <QtGui/QtEvents>
-#include <QtGui/QMouseEvent>
-#include <QtWidgets/QApplication>
-
 #include "gui/animeWidget.h"
-#include "drivers/coreManager.h"
+#include "drivers/cubismEngine.h"
+#include "drivers/resourceLoader.h"
+#include "utils/logger.h"
+#include <AppOpenGLWrapper.hpp>
+#include <QMouseEvent>
 
-
-namespace {
-    constexpr int frame = 40;
-    constexpr int fps = 1000/frame;
-}
-
-AnimeWidget::AnimeWidget(QWidget *parent)
-    : QOpenGLWidget(parent) {
+AnimeWidget::AnimeWidget(QWidget* parent) : QOpenGLWidget(parent) {
     setAttribute(Qt::WA_TranslucentBackground);
     auto surface = format();
     surface.setAlphaBufferSize(8);
     setFormat(surface);
-
-    this->startTimer(fps);
+    startTimer(25);
 }
 
-AnimeWidget::~AnimeWidget() {
-    cleanup();
-}
+AnimeWidget::~AnimeWidget() { cleanup(); }
 
 void AnimeWidget::cleanup() {
-    if (!initialized) return;
+    if (!engine) return;
     disconnect(context(), nullptr, this, nullptr);
     makeCurrent();
-    CoreManager::ReleaseInstance();
+    engine.reset();
     doneCurrent();
-    initialized = false;
-}
-
-bool AnimeWidget::startLipSync(const std::string &filePath) const {
-    return CoreManager::GetInstance()->InitiateLipSync(filePath);
 }
 
 void AnimeWidget::initializeGL() {
     connect(context(), &QOpenGLContext::aboutToBeDestroyed, this, &AnimeWidget::cleanup);
-    initialized = CoreManager::GetInstance()->Initialize(this);
-    CoreManager::GetInstance()->resize(this->width(),this->height());
+    APP_CALL_GLFUNC initializeOpenGLFunctions();
+    engine = createCubismEngine();
+    resizeGL(width(), height());
+    if (!engine->load(resourceLoader::get_instance().getCurrentModelName().toStdString()))
+        stdLogger.Exception("Failed to load the selected avatar");
+    clock.start();
+}
+
+bool AnimeWidget::switchModel(const std::string& name) {
+    if (!engine) return false;
+    makeCurrent();
+    const bool loaded = engine->load(name);
+    doneCurrent();
+    return loaded;
+}
+
+AvatarCapabilities AnimeWidget::capabilities() const {
+    return engine ? engine->capabilities() : AvatarCapabilities{};
+}
+
+bool AnimeWidget::startLipSync(const std::string& path) {
+    return speech.Start(path);
 }
 
 void AnimeWidget::paintGL() {
-    CoreManager::GetInstance()->update();
+    const float elapsed = clock.restart() / 1000.f;
+    speech.Update(elapsed);
+    engine->draw(qMin(elapsed, 0.1f), speech.GetRms());
 }
 
-void AnimeWidget::resizeGL(int width, int height) {
-    CoreManager::GetInstance()->resize(width,height);
+void AnimeWidget::resizeGL(int w, int h) {
+    if (w > 0 && h > 0)
+        engine->resize(qRound(w*devicePixelRatioF()), qRound(h*devicePixelRatioF()));
 }
 
-void AnimeWidget::mousePressEvent(QMouseEvent *event) {
-    int x = event->x();
-    int y = event->y();
-    CoreManager::GetInstance()->mousePressEvent(x,y);
+void AnimeWidget::mousePressEvent(QMouseEvent*) { dragging = false; }
+
+void AnimeWidget::mouseMoveEvent(QMouseEvent* e) {
+    if (!engine || !e->buttons()) return;
+    dragging = true;
+    const float scale = qMax(1, qMax(width(),height()));
+    engine->look((2.f*e->x()-width())/scale, (height()-2.f*e->y())/scale);
 }
 
-void AnimeWidget::mouseReleaseEvent(QMouseEvent *event) {
-    int x = event->x();
-    int y = event->y();
-    CoreManager::GetInstance()->mouseReleaseEvent(x,y);
-}
-
-void AnimeWidget::mouseMoveEvent(QMouseEvent *event) {
-    int x = event->x();
-    int y = event->y();
-    CoreManager::GetInstance()->mouseMoveEvent(x,y);
-}
-
-void AnimeWidget::timerEvent(QTimerEvent*) {
-    this->update();
-}
-
-void AnimeWidget::closeEvent(QCloseEvent * e) {
-    QApplication::sendEvent(this->parent(), e);
+void AnimeWidget::mouseReleaseEvent(QMouseEvent*) {
+    if (!engine) return;
+    engine->look(0,0);
+    if (!dragging) engine->tap();
 }

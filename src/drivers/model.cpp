@@ -20,7 +20,7 @@
 #include <CubismModelSettingJson.hpp>
 
 
-#include "drivers/coreManager.h"
+
 #include "drivers/model.h"
 #include "drivers/modelParameters.h"
 #include "drivers/textureManager.h"
@@ -35,21 +35,11 @@ using namespace ModelParameters;
 
 namespace {
     csmByte* CreateBuffer(const csmChar* path, csmSizeInt* size) {
-        stdLogger.Debug(
-            QString("Create resource buffer: %1")
-            .arg(path)
-            .toStdString().c_str()
-        );
         
         return ToolFunctions::LoadFileAsBytes(path, size);
     }
 
     void DeleteBuffer(csmByte* buffer, const csmChar* path = "") {
-        stdLogger.Debug(
-            QString("Release resource buffer: %1")
-            .arg(path)
-            .toStdString().c_str()
-        );
         ToolFunctions::ReleaseBytes(buffer);
     }
 }
@@ -57,7 +47,7 @@ namespace {
 Model::Model()
     : CubismUserModel()
     , _modelSetting(NULL)
-    , _userTimeSeconds(0.0f) {
+    {
 
     _idParamAngleX = CubismFramework::GetIdManager()->GetId(ParamAngleX);
     _idParamAngleY = CubismFramework::GetIdManager()->GetId(ParamAngleY);
@@ -80,14 +70,9 @@ Model::~Model() {
     }
 }
 
-bool Model::LoadAssets(const csmChar* dir, const csmChar* fileName) {
+bool Model::LoadAssets(const char* dir, const char* fileName, int width, int height) {
     _modelHomeDir = dir;
 
-    stdLogger.Debug(
-        QString("Load model configuration: %1")
-        .arg(fileName)
-        .toStdString().c_str()
-    );
 
     csmSizeInt size;
     const csmString path = csmString(dir) + fileName;
@@ -101,13 +86,18 @@ bool Model::LoadAssets(const csmChar* dir, const csmChar* fileName) {
 
     if (!SetupModel(setting)) return false;
 
-    auto *window = CoreManager::GetInstance()->GetWindow();
-    CreateRenderer(window->width(), window->height());
-
-    SetupTextures();
-    return true;
+    CreateRenderer(width, height);
+    return SetupTextures();
 }
 
+AvatarCapabilities Model::capabilities() const {
+    return {_expressions.GetSize() != 0, _modelSetting->GetMotionCount(MotionGroupTapBody) > 0};
+}
+
+float Model::Speech::GetParameter() {
+    // CubismLipSyncUpdater applies a fixed weight of 0.8.
+    return std::max(amplitude, motion.GetRms()) * (LIP_SYNC_RMS_WEIGHT / 0.8f);
+}
 
 bool Model::SetupModel(ICubismModelSetting* setting)
 {
@@ -124,19 +114,16 @@ bool Model::SetupModel(ICubismModelSetting* setting)
         csmString path = _modelSetting->GetModelFileName();
         path = _modelHomeDir + path;
 
-        stdLogger.Debug(
-            QString("Create model: %1")
-            .arg(setting->GetModelFileName())
-            .toStdString().c_str()
-        );
 
         buffer = CreateBuffer(path.GetRawString(), &size);
         if(buffer==NULL)
             return false;
         
-        LoadModel(buffer, size);
+        LoadModel(buffer, size, true);
         DeleteBuffer(buffer, path.GetRawString());
     }
+
+    if (!_model) return false;
 
     /* Expression */
     if (_modelSetting->GetExpressionCount() > 0) {
@@ -239,7 +226,7 @@ bool Model::SetupModel(ICubismModelSetting* setting)
     if (_pose) _updateScheduler.AddUpdatableList(CSM_NEW CubismPoseUpdater(*_pose));
     if (_eyeBlink) _updateScheduler.AddUpdatableList(CSM_NEW CubismEyeBlinkUpdater(_motionUpdated, *_eyeBlink));
     _updateScheduler.AddUpdatableList(CSM_NEW CubismBreathUpdater(*_breath));
-    _updateScheduler.AddUpdatableList(CSM_NEW CubismLipSyncUpdater(_lipSyncIds, _wavFileHandler));
+    _updateScheduler.AddUpdatableList(CSM_NEW CubismLipSyncUpdater(_lipSyncIds, speech));
 
     // Look
     {
@@ -290,19 +277,13 @@ void Model::PreloadMotionGroup(const csmChar* group) {
         csmString path = _modelSetting->GetMotionFileName(group, i);
         path = _modelHomeDir + path;
 
-        stdLogger.Debug(
-            QString("Load motion: %1 => [%2_%3] ")
-            .arg(path.GetRawString())
-            .arg(group)
-            .arg(i)
-            .toStdString().c_str()
-        );
 
         csmByte* buffer;
         csmSizeInt size;
         buffer = CreateBuffer(path.GetRawString(), &size);
         if(buffer) {
             CubismMotion* tmpMotion = static_cast<CubismMotion*>(LoadMotion(buffer, size, name.GetRawString()));
+            if (!tmpMotion) { DeleteBuffer(buffer); continue; }
             csmFloat32 fadeTime = _modelSetting->GetMotionFadeInTimeValue(group, i);
             if (fadeTime >= 0.0f) {
                 tmpMotion->SetFadeInTime(fadeTime);
@@ -351,10 +332,8 @@ void Model::ReleaseExpressions() {
     _expressions.Clear();
 }
 
-void Model::Update() {
-    const csmFloat32 deltaTimeSeconds = ToolFunctions::GetDeltaTime();
-    _userTimeSeconds += deltaTimeSeconds;
-
+void Model::Update(float deltaTimeSeconds, float speechRms) {
+    speech.amplitude = speechRms;
     _motionUpdated = false;
     _model->LoadParameters(); /* Load last saved state. */
     if (_motionManager->IsFinished()) {
@@ -373,21 +352,10 @@ void Model::Update() {
 
 }
 
-csmBool Model::StartLipSync(const Csm::csmString& filePath) {
-    // we only need to start WavFileHandler here!
-    return _wavFileHandler.Start(filePath.GetRawString());
-}
-
 CubismMotionQueueEntryHandle Model::StartMotion(const csmChar* group, csmInt32 no, csmInt32 priority, ACubismMotion::FinishedMotionCallback onFinishedMotionHandler) {
     if (priority == PriorityForce) {
         _motionManager->SetReservePriority(priority);
     } else if (!_motionManager->ReserveMotion(priority)) {
-        stdLogger.Exception(
-            QString("Failed to start motion: %1 (%2)")
-            .arg(group)
-            .arg(no)
-            .toStdString().c_str()
-        );
         return InvalidMotionQueueEntryHandleValue;
     }
 
@@ -407,6 +375,7 @@ CubismMotionQueueEntryHandle Model::StartMotion(const csmChar* group, csmInt32 n
         buffer = CreateBuffer(path.GetRawString(), &size);
         if(buffer) {
             motion = static_cast<CubismMotion*>(LoadMotion(buffer, size, NULL, onFinishedMotionHandler));
+            if (!motion) { DeleteBuffer(buffer); return InvalidMotionQueueEntryHandleValue; }
             csmFloat32 fadeTime = _modelSetting->GetMotionFadeInTimeValue(group, no);
             if (fadeTime >= 0.0f) {
                 motion->SetFadeInTime(fadeTime);
@@ -426,21 +395,16 @@ CubismMotionQueueEntryHandle Model::StartMotion(const csmChar* group, csmInt32 n
         motion->SetFinishedMotionHandler(onFinishedMotionHandler);
     }
 
+    if (!motion) return InvalidMotionQueueEntryHandleValue;
     /* voice */
     csmString voice = _modelSetting->GetMotionSoundFileName(group, no);
     if (strcmp(voice.GetRawString(), "") != 0) {
         csmString path = voice;
         path = _modelHomeDir + path;
         stdLogger.Warning("start lip-sync (internal)");
-        _wavFileHandler.Start(path.GetRawString());
+        speech.motion.Start(path.GetRawString());
     }
 
-    stdLogger.Debug(
-        QString("Start motion: [%1_%2]")
-        .arg(group)
-        .arg(no)
-        .toStdString().c_str()
-    );
     return  _motionManager->StartMotionPriority(motion, autoDelete, priority);
 }
 
@@ -489,21 +453,11 @@ csmBool Model::HitTest(const csmChar* hitAreaName, csmFloat32 x, csmFloat32 y) {
 
 void Model::SetExpression(const csmChar* expressionID) {
     ACubismMotion* motion = _expressions[expressionID];
-    stdLogger.Debug(
-        QString("Expression: [%1]")
-        .arg(expressionID)
-        .toStdString().c_str()
-    );
 
     if (motion != NULL) {
         _expressionManager->StartMotion(motion, false);
     }
     else {
-        stdLogger.Warning(
-            QString("Expression [%1] is null.")
-            .arg(expressionID)
-            .toStdString().c_str()
-        );
     }
 }
 
@@ -524,16 +478,7 @@ void Model::SetRandomExpression() {
     }
 }
 
-void Model::ReloadRenderer() {
-    DeleteRenderer();
-
-    auto *window = CoreManager::GetInstance()->GetWindow();
-    CreateRenderer(window->width(), window->height());
-
-    SetupTextures();
-}
-
-void Model::SetupTextures() {
+bool Model::SetupTextures() {
     for (csmInt32 modelTextureNumber = 0; modelTextureNumber < _modelSetting->GetTextureCount(); modelTextureNumber++) {
         /* Skip load-bind process if texture name is an empty string. */
         if (strcmp(_modelSetting->GetTextureFileName(modelTextureNumber), "") == 0)
@@ -543,8 +488,9 @@ void Model::SetupTextures() {
         csmString texturePath = _modelSetting->GetTextureFileName(modelTextureNumber);
         texturePath = _modelHomeDir + texturePath;
 
-        TextureManager::TextureInfo* texture = CoreManager::GetInstance()->GetTextureManager()->CreateTextureFromPngFile(texturePath.GetRawString());
-        if(texture != NULL) {
+        TextureManager::TextureInfo* texture = textures.CreateTextureFromPngFile(texturePath.GetRawString());
+        if (!texture) return false;
+        {
             const csmInt32 glTextueNumber = texture->id;
             /* OpenGL */
             GetRenderer<Rendering::CubismRenderer_OpenGLES2>()->BindTexture(modelTextureNumber, glTextueNumber);
@@ -556,7 +502,7 @@ void Model::SetupTextures() {
 #else
     GetRenderer<Rendering::CubismRenderer_OpenGLES2>()->IsPremultipliedAlpha(false);
 #endif
-
+    return true;
 }
 
 void Model::MotionEventFired(const csmString& eventValue) {
