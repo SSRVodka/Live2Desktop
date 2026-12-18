@@ -37,8 +37,7 @@
         "enabled": true
       },
       "screenshot": {
-        "enabled": false,
-        "wayland": "portal"
+        "enabled": false
       },
       "shell": {
         "enabled": false

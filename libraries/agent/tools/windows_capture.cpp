@@ -86,7 +86,7 @@ class WindowsCapture final : public ScreenCapture {
     }
 };
 } // namespace
-std::shared_ptr<ScreenCapture> openCapture(const std::string&) {
+std::shared_ptr<ScreenCapture> openCapture() {
     auto source = std::make_shared<WindowsCapture>();
     return source->available() ? source : nullptr;
 }

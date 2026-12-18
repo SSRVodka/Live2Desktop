@@ -48,7 +48,7 @@ The session executor serializes transitions. It checks the operation ID and phas
 
 ### Workflow and access control
 
-Suppose a user asks the agent to capture a diagram and send it to a model for analysis. A host with a window-specific capture tool can narrow the request to the selected window. The Wayland portal limits capture to the monitor selected at startup. Direct capture on Linux and Windows takes a full screenshot. The host can ask for approval to capture that window and separately decide whether the image may leave the device. Approving capture alone grants no authority to transmit the image.
+Suppose a user asks the agent to capture a diagram and send it to a model for analysis. A host with a window-specific capture tool can narrow the request to the selected window. The Wayland portal limits capture to the monitor selected at startup. X11 and Windows capture the full desktop. The host can ask for approval to capture that window and separately decide whether the image may leave the device. Approving capture alone grants no authority to transmit the image.
 
 1. **Identify the caller.** The host supplies the caller, session and permitted operations. Check tool availability and baseline permissions on every invocation, including direct calls, MCP calls and commands triggered by skills. A model or skill cannot assert the caller's identity.
 2. **Apply edits.** Run agent-wide `before` edits before session edits, in registration order within each scope. Each sees the preceding draft. Only declared fields can change. Changing the operation or caller requires a new command. Stop if a required hook fails or times out.

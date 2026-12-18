@@ -100,10 +100,7 @@ ModuleConfig ModuleConfig::parse(const std::string& text, std::filesystem::path 
         auto tools = root.value("tools", Json::object());
         out.search = tools.value("history_search", Json::object()).value("enabled", true);
         out.shell = tools.value("shell", Json::object()).value("enabled", false) && agent::shellAvailable();
-        auto capture = tools.value("screenshot", Json::object());
-        out.screenshot = capture.value("enabled", false);
-        out.waylandCapture = capture.value("wayland", "portal");
-        check(out.waylandCapture == "portal" || out.waylandCapture == "grim", "tools.screenshot.wayland");
+        out.screenshot = tools.value("screenshot", Json::object()).value("enabled", false);
 #ifndef AGENT_SCREENSHOT
         out.screenshot = false;
 #endif

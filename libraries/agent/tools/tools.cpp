@@ -110,7 +110,7 @@ void Runtime::builtins() {
              runShell});
 #ifdef AGENT_SCREENSHOT
     if (config.screenshot) {
-        capture = openCapture(config.waylandCapture);
+        capture = openCapture();
         if (capture)
             add({"screenshot", "Capture the authorized display as PNG", emptyObject,
                  [source = capture](auto&, auto& stop) {

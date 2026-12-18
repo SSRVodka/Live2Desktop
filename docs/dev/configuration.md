@@ -47,13 +47,11 @@ Reserve less than the total token budget and require a positive compaction targe
 
 | Platform | Command interpreter | Screen capture |
 |---|---|---|
-| Linux on Wayland | `/bin/bash` | `tools.screenshot.wayland` defaults to `"portal"`. Select a monitor at startup through the ScreenCast portal. |
+| Linux on Wayland | `/bin/bash` | Select a monitor once at startup through the ScreenCast portal. |
 | Linux on X11 | `/bin/bash` | ImageMagick’s `/usr/bin/import` captures the root window of the local display. |
 | Windows | Windows PowerShell (`powershell.exe`) | GDI and GDI+ capture the virtual desktop in an interactive session. |
 
-Wayland takes precedence when both display variables are set. The default backend needs a working ScreenCast portal, PipeWire and a [portal-enabled build](architecture.md#standalone-build). The picker opens once when Live2Desktop starts with screenshots enabled. The rest of the app can start while you decide. Cancelling or revoking access leaves the tool unavailable until the next launch.
-
-On Hyprland and other compositors supporting direct screencopy, set `tools.screenshot.wayland` to `"grim"` to use `/usr/bin/grim` for full desktop capture without the portal picker. This requires an explicit configuration choice. Portal failures never trigger direct capture.
+Wayland takes precedence when both display variables are set. Wayland capture requires the ScreenCast portal, PipeWire and a [portal-enabled build](architecture.md#standalone-build). The picker opens once when Live2Desktop starts with screenshots enabled. The rest of the app can start while you decide. Cancelling or revoking access leaves the tool unavailable until the next launch.
 
 A headless build excludes screenshots even when settings request them. Missing displays, helpers and interpreters disable the affected tool independently. Unavailable tools are omitted from [discovery](libagent.md#tool-registry). Enable image input for a vision model to receive captured pixels.
 

@@ -280,7 +280,7 @@ This example assumes a local chat service, an existing prompt file and a skills 
   "skills": { "directories": ["skills"] },
   "tools": {
     "history_search": { "enabled": true },
-    "screenshot": { "enabled": false, "wayland": "portal" },
+    "screenshot": { "enabled": false },
     "shell": { "enabled": false }
   },
   "mcp": { "enabled": false, "servers": {} },

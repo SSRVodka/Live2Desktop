@@ -17,7 +17,7 @@ class ScreenCapture {
     virtual bool available() const = 0;
     virtual ToolResult take(const std::atomic<bool>& stop) = 0;
 };
-std::shared_ptr<ScreenCapture> openCapture(const std::string& wayland);
+std::shared_ptr<ScreenCapture> openCapture();
 #ifdef AGENT_PORTAL
 std::shared_ptr<ScreenCapture> openPortal(const std::string& display);
 #endif

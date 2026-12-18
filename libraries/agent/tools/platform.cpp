@@ -140,35 +140,32 @@ std::string captureDisplay() {
     return target + ":" + std::to_string(info.st_ino);
 }
 namespace {
-class DirectCapture final : public ScreenCapture {
+class X11Capture final : public ScreenCapture {
     std::string target;
-    bool wayland;
 
   public:
-    explicit DirectCapture(std::string display)
-        : target(std::move(display)), wayland(target.rfind("wayland:", 0) == 0) {}
+    explicit X11Capture(std::string display) : target(std::move(display)) {}
     bool available() const override {
-        return target == captureDisplay() && access(wayland ? "/usr/bin/grim" : "/usr/bin/import", X_OK) == 0;
+        return target == captureDisplay() && access("/usr/bin/import", X_OK) == 0;
     }
     ToolResult take(const std::atomic<bool>& stop) override {
-        const char* grim[]{"/usr/bin/grim", "-", nullptr};
         const char* import[]{"/usr/bin/import", "-window", "root", "png:-", nullptr};
-        return process(wayland ? grim : import, 10000, stop, true);
+        return process(import, 10000, stop, true);
     }
 };
 } // namespace
-std::shared_ptr<ScreenCapture> openCapture(const std::string& wayland) {
+std::shared_ptr<ScreenCapture> openCapture() {
     auto display = captureDisplay();
     if (display.empty())
         return {};
-    if (display.rfind("wayland:", 0) == 0 && wayland != "grim") {
+    if (display.rfind("wayland:", 0) == 0) {
 #ifdef AGENT_PORTAL
         return openPortal(display);
 #else
         return {};
 #endif
     }
-    auto source = std::make_shared<DirectCapture>(display);
+    auto source = std::make_shared<X11Capture>(display);
     return source->available() ? source : nullptr;
 }
 #endif

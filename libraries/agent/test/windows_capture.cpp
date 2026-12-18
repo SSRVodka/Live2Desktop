@@ -19,6 +19,6 @@ int main() {
         image.bytes.substr(16, 8) != std::string("\0\0\0\x60\0\0\0\x40", 8))
         return 2;
     DWORD session;
-    if (ProcessIdToSessionId(GetCurrentProcessId(), &session) && session == 0 && agent::openCapture("portal"))
+    if (ProcessIdToSessionId(GetCurrentProcessId(), &session) && session == 0 && agent::openCapture())
         return 3;
 }
