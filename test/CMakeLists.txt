@@ -18,7 +18,7 @@ target_link_libraries(test_desktop PRIVATE desktop Qt5::Test)
 add_dependencies(test_desktop Live2Desktop)
 add_test(NAME desktop COMMAND test_desktop)
 set_tests_properties(desktop PROPERTIES
-    WORKING_DIRECTORY "$<TARGET_FILE_DIR:Live2Desktop>" SKIP_RETURN_CODE 77 TIMEOUT 30)
+    WORKING_DIRECTORY "${build_assets}" SKIP_RETURN_CODE 77 TIMEOUT 30)
 
 add_executable(test_speech modules/test_speech.cpp)
 target_link_libraries(test_speech PRIVATE moduleaudio Qt5::Test)

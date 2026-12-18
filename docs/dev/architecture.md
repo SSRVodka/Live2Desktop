@@ -121,4 +121,6 @@ The [C consumer](../../libraries/agent/test/consumer.c) checks the ABI version a
 
 ### Desktop packaging
 
-The [desktop build](../../README.md#run-the-desktop-app) uses Qt 5.15, Cubism Native 5-r.5, stb, nlohmann/json and mcp.cpp. It ships no inference model or external audio converter. On Linux, the executable searches `$ORIGIN/../lib` and project libraries search `$ORIGIN`. Use `cmake --install build --component Desktop --prefix pack/usr` to package current targets, assets, shaders and the clean template.
+The [desktop build](../../README.md#run-the-desktop-app) uses Qt 5.15, Cubism Native 5-r.5, stb, nlohmann/json and mcp.cpp. Use `cmake --install build --config Release --component Desktop --prefix pack/usr` to package the desktop app. The executable embeds the settings template and creates [personal settings](configuration.md#per-user-storage) on first launch.
+
+On Linux, install the executable in `bin`, shared libraries in `lib`, and `Resources`, `FrameworkShaders` and `ProjectShaders` under `share/Live2Desktop`. The executable searches `$ORIGIN/../lib` and project libraries search `$ORIGIN`. On Windows, the three asset directories sit beside the executable. Keep this layout when moving the installation.

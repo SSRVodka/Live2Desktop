@@ -26,7 +26,11 @@ int main(int argc, char** argv) {
     QApplication app(argc, argv);
     app.setApplicationName(appName);
     ThemeManager::instance();
-    QDir::setCurrent(QCoreApplication::applicationDirPath());
+    const auto assets = QDir(QCoreApplication::applicationDirPath()).filePath(DATA_FROM_BIN);
+    if (!QDir::setCurrent(assets)) {
+        QMessageBox::critical(nullptr, appName, QObject::tr("Cannot open asset directory %1.").arg(assets));
+        return 1;
+    }
     const auto runtime = paths::runtimeDir();
     QLockFile lock(runtime + "/app.lock");
     lock.setStaleLockTime(0);

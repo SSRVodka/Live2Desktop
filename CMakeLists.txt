@@ -93,9 +93,6 @@ else()
 endif()
 
 set(FRAMEWORK_SOURCE "OpenGL")
-# NOTE: PROJECT_SHADER not used up to now
-set(PROJECT_SHADER_PATH ${PROJECT_SOURCE_DIR}/src/shaders/OpenGL/Standard)
-set(FRAMEWORK_SHADER_PATH ${FRAMEWORK_PATH}/Rendering/OpenGL/Shaders/Standard)
 # Note: You need to set glad source & header manually if you switch this option ON !
 option(FRAMEWORK_USE_GLAD_GLLOADER "Live2Desktop Project Uses GLAD OpenGL Function Loader" OFF)
 if(FRAMEWORK_USE_GLAD_GLLOADER)
@@ -207,17 +204,28 @@ target_link_libraries(desktop PUBLIC
   modulehotkey
 )
 
-# Copy resource directory to build directory.
-add_custom_command(
-  TARGET ${APP_NAME}
-  POST_BUILD
-  COMMAND ${CMAKE_COMMAND} "-Ddestination=$<TARGET_FILE_DIR:${APP_NAME}>"
-      "-Dresources=${RES_PATH}"
+# Cubism resolves model and shader paths relative to the asset directory.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  set(DESKTOP_DATA_DIR "share/${APP_NAME}")
+  set(DATA_FROM_BIN "../${DESKTOP_DATA_DIR}")
+else()
+  set(DESKTOP_DATA_DIR bin)
+  set(DATA_FROM_BIN ".")
+endif()
+target_compile_definitions(${APP_NAME} PRIVATE DATA_FROM_BIN="${DATA_FROM_BIN}")
+
+set(desktop_bin "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}")
+if(CMAKE_CONFIGURATION_TYPES)
+  string(APPEND desktop_bin "/$<CONFIG>")
+endif()
+set(build_assets "${desktop_bin}/${DATA_FROM_BIN}")
+add_custom_target(desktop_assets
+  COMMAND ${CMAKE_COMMAND} "-Ddestination=${build_assets}" "-DRES_PATH=${RES_PATH}"
       -P "${PROJECT_SOURCE_DIR}/cmake/stage.cmake"
-  COMMAND ${CMAKE_COMMAND} -E copy_directory ${PROJECT_SHADER_PATH} $<TARGET_FILE_DIR:${APP_NAME}>/ProjectShaders
-  COMMAND ${CMAKE_COMMAND} -E copy_directory ${FRAMEWORK_SHADER_PATH} $<TARGET_FILE_DIR:${APP_NAME}>/FrameworkShaders
-  COMMENT "Copying resources (Live2D assets, framework shaders, project shaders) to destination"
+  COMMENT "Staging Live2D models and shaders"
+  VERBATIM
 )
+add_dependencies(${APP_NAME} desktop_assets)
 
 # Build Framework & Core at specific platform AND link.
 if(${OS} STREQUAL "windows")
@@ -237,11 +245,9 @@ if(BUILD_TESTING)
   add_subdirectory(test)
 endif()
 
-# Only install current targets and source defaults. A reused build may hold stale binaries.
+# Install from source so a reused build cannot contribute stale assets.
 install(TARGETS Live2Desktop RUNTIME DESTINATION bin COMPONENT Desktop)
-install(DIRECTORY "${RES_PATH}/" DESTINATION bin/Resources COMPONENT Desktop)
-install(DIRECTORY "${FRAMEWORK_SHADER_PATH}/" DESTINATION bin/FrameworkShaders COMPONENT Desktop)
-install(DIRECTORY "${PROJECT_SHADER_PATH}/" DESTINATION bin/ProjectShaders COMPONENT Desktop)
+include(cmake/stage.cmake)
 if(UNIX AND BUILD_SHARED_LIBS)
   set_target_properties(Live2Desktop PROPERTIES BUILD_WITH_INSTALL_RPATH ON INSTALL_RPATH "$ORIGIN/../lib")
   foreach(dep IN ITEMS utils modulehotkey mcp agent)
