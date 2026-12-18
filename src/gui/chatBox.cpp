@@ -21,7 +21,6 @@
 #include <QSettings>
 #include <QShortcut>
 #include <QStandardPaths>
-#include <QTimer>
 #include <QVBoxLayout>
 using namespace interaction;
 
@@ -112,11 +111,7 @@ ChatBox::ChatBox(SessionAdapter& owner, QWidget* parent) : QDialog(parent), adap
     root->setContentsMargins(0, 0, 0, 14);
     root->setSpacing(0);
     auto* header = new QHBoxLayout;
-    header->setContentsMargins(18, 14, 14, 14);
-    header->setSpacing(12);
-    avatar = new QLabel;
-    avatar->setFixedSize(46, 46);
-    header->addWidget(avatar);
+    header->setContentsMargins(18, 11, 14, 11);
     auto* details = new QVBoxLayout;
     details->setSpacing(3);
     title = new QLabel;
@@ -269,32 +264,9 @@ void ChatBox::updateTitle() {
     title->setText(title->fontMetrics().elidedText(character, Qt::ElideRight, title->width()));
     title->setToolTip(character);
 }
-void ChatBox::setCharacter(const QString& name, const QImage& image) {
+void ChatBox::setCharacter(const QString& name) {
     character = name;
-    portrait = image;
     updateTitle();
-    const auto& t = ThemeManager::instance().current();
-    QPixmap icon(92, 92);
-    icon.fill(Qt::transparent);
-    QPainter p(&icon);
-    p.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
-    QPainterPath circle;
-    circle.addEllipse(QRectF(0, 0, 92, 92));
-    p.fillPath(circle, t.userBubble);
-    p.setClipPath(circle);
-    if (!portrait.isNull()) {
-        int side = qMin(portrait.width(), portrait.height());
-        p.drawImage(icon.rect(), portrait, QRect((portrait.width() - side) / 2, 0, side, side));
-    } else {
-        auto font = title->font();
-        font.setPixelSize(40);
-        p.setFont(font);
-        p.setPen(t.accent);
-        p.drawText(icon.rect(), Qt::AlignCenter, name.left(1).toUpper());
-    }
-    p.end();
-    icon.setDevicePixelRatio(2);
-    avatar->setPixmap(icon);
 }
 void ChatBox::restyle() {
     const auto& t = ThemeManager::instance().current();
@@ -313,7 +285,7 @@ void ChatBox::restyle() {
     inputEdit->setFixedHeight(qBound(inputEdit->fontMetrics().lineSpacing() + 10,
                                      int(inputEdit->document()->size().height() + 2),
                                      inputEdit->fontMetrics().lineSpacing() * 5 + 10));
-    setCharacter(character, portrait);
+    updateTitle();
     transcript->restyle();
     refresh();
 }

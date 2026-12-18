@@ -11,7 +11,7 @@ class ChatBox final : public QDialog {
     Q_OBJECT
   public:
     explicit ChatBox(SessionAdapter& adapter, QWidget* parent = nullptr);
-    void setCharacter(const QString& name, const QImage& portrait = {});
+    void setCharacter(const QString& name);
     QTextEdit* inputEdit;
     QToolButton *sendBtn, *recordBtn;
 
@@ -30,12 +30,11 @@ class ChatBox final : public QDialog {
     void saveGeometrySetting();
     SessionAdapter& adapter;
     Transcript* transcript;
-    QLabel *avatar, *title, *status, *notice, *thumbnail, *emptyTitle, *emptyText, *emblem;
+    QLabel *title, *status, *notice, *thumbnail, *emptyTitle, *emptyText, *emblem;
     QWidget *empty, *attachmentBar;
     QToolButton *menuButton, *attachButton, *removeButton;
     QAction* clear;
     QByteArray attachment;
     QString character;
-    QImage portrait;
     bool composing = false;
 };

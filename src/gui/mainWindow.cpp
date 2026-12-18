@@ -1,7 +1,7 @@
 #include <QtCore/QSettings>
 #include <QtCore/QPoint>
 #include <QtCore/QSize>
-#include <QTimer>
+#include <QInputDialog>
 #include "gui/theme.h"
 #include <QtWidgets/QMenu>
 #include <QtWidgets/QMessageBox>
@@ -82,6 +82,11 @@ void mainWindow::setupTray() {
     loadModels();
 
     switchActionGroup->setExclusive(true);
+    // A desktop panel can render the exported tray menu with its own scrolling policy.
+    if (modelList.size() > 12) {
+        switchMenu->addAction(tr("All characters…"), this, &mainWindow::chooseCharacter);
+        switchMenu->addSeparator();
+    }
     switchMenu->addActions(modelList);
     connect(switchActionGroup, &QActionGroup::triggered, this, &mainWindow::switchClicked);
 
@@ -127,13 +132,29 @@ void mainWindow::exitApp() {
     platformHelper.beforeClose([] { QCoreApplication::quit(); });
 }
 
+void mainWindow::chooseCharacter() {
+    QInputDialog picker(this);
+    picker.setWindowTitle(tr("Switch character"));
+    picker.setLabelText(tr("Character"));
+    picker.setOption(QInputDialog::UseListViewForComboBoxItems);
+    QStringList names;
+    for (auto* action : modelList)
+        names.append(action->text());
+    picker.setComboBoxItems(names);
+    picker.setTextValue(QString::fromStdString(catalog.current));
+    picker.resize(360, 440);
+    if (picker.exec() == QDialog::Accepted) {
+        const int index = names.indexOf(picker.textValue());
+        if (index >= 0 && !modelList[index]->isChecked())
+            modelList[index]->trigger();
+    }
+}
+
 void mainWindow::switchClicked(QAction* curAct) {
     const auto name = curAct->text().toStdString();
     if (animeWidget->switchModel(name, [&] { return catalog.select(name); })) {
-        if (chat) {
+        if (chat)
             chat->setCharacter(curAct->text());
-            QTimer::singleShot(90, this, &mainWindow::updatePortrait);
-        }
         return;
     }
     for (auto* action : modelList)
@@ -152,14 +173,10 @@ void mainWindow::config() {
 void mainWindow::chatBegin() {
     if (!chat)
         chat = new ChatBox(adapter, this);
-    updatePortrait();
+    chat->setCharacter(QString::fromStdString(catalog.current));
     chat->show();
     chat->raise();
     chat->activateWindow();
-}
-
-void mainWindow::updatePortrait() {
-    chat->setCharacter(QString::fromStdString(catalog.current), animeWidget->grabFramebuffer());
 }
 
 void mainWindow::keyPressEvent(QKeyEvent* event) {

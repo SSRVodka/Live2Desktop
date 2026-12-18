@@ -40,8 +40,8 @@ class mainWindow : public QMainWindow, public Ui::mainWindow {
 
   private:
     ChatBox* chat = nullptr;
-    void updatePortrait();
 
+    void chooseCharacter();
     void loadModels();
     void setupTray();
 

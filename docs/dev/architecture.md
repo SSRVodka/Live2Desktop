@@ -144,7 +144,7 @@ Linux shared desktop builds use the same relative library lookup paths before an
 
 `interaction` owns session and audio processing. `application_core` retains the WAV reader for Cubism motion assets. `SessionServices` describes the operations the controller can request. `desktop` supplies Qt adapters for network, audio, workers, windows and input. `settings` converts files to C++ values. Keep Qt, Cubism and provider types out of the controller and its public interfaces.
 
-`main` owns the instance lock, catalog, service adapter and main window in that order. The adapter owns one in-memory `Session` for the lifetime of the app. The tray opens one non-modal chat window. Hiding it preserves the draft and the selected character. Changing the avatar preserves the agent configuration, conversation and outstanding operations.
+`main` owns the instance lock, catalog, service adapter and main window in that order. The adapter owns one in-memory `Session` for the lifetime of the app. The tray opens one non-modal chat window. The chat header uses the character name and activity without capturing the OpenGL surface. Hiding chat preserves the draft and the selected character. Changing the avatar preserves the agent configuration, conversation and outstanding operations.
 
 ### Chat presentation
 

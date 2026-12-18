@@ -8,6 +8,8 @@
 #include <QFileDialog>
 #include <QInputMethodEvent>
 #include <QListView>
+#include <QMenu>
+#include <QWheelEvent>
 #include <QLineEdit>
 #include <QScrollBar>
 #include <QScreen>
@@ -38,7 +40,8 @@ int main(int argc, char** argv) {
     CHECK(themes.exportFile(path));
     QFile file(path);
     CHECK(file.open(QIODevice::ReadOnly));
-    auto bytes = file.readAll().replace("Dark", "Ocean").replace("#80e5ca", "#82aaff");
+    auto bytes =
+        file.readAll().replace("Dark", "Ocean").replace(themes.current().accent.name().toUtf8(), "#82aaff");
     file.close();
     CHECK(file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size());
     file.close();
@@ -49,6 +52,25 @@ int main(int argc, char** argv) {
     file.write(bytes.replace("#82aaff", "invalid"));
     file.close();
     CHECK(!themes.importFile(path) && themes.current().name == "Ocean");
+    QMenu menu;
+    for (int i = 0; i < 80; ++i)
+        menu.addAction(QString("Character %1").arg(i));
+    QTest::qWait(10);
+    menu.popup(QPoint(20, 20));
+    QTest::qWait(50);
+    const auto firstAction = menu.actions().first();
+    const auto firstRect = menu.actionGeometry(firstAction);
+    CHECK(menu.size() == menu.size().boundedTo(menu.screen()->availableSize()));
+    QPoint pos(40, 60);
+    QWheelEvent wheel(pos, menu.mapToGlobal(pos), QPoint(), QPoint(0, -120), Qt::NoButton, Qt::NoModifier,
+                      Qt::NoScrollPhase, false);
+    QApplication::sendEvent(&menu, &wheel);
+    CHECK(menu.actionGeometry(firstAction).top() < firstRect.top());
+    for (int i = 0; i < 90; ++i)
+        QApplication::sendEvent(&menu, &wheel);
+    CHECK(menu.rect().contains(menu.actionGeometry(menu.actions().last()).center()));
+    menu.hide();
+
     Operation run = 0;
     RemoteAgent agent("test", {true, true}, [&](const auto&, auto id, const auto&) { run = id; });
     SessionAdapter adapter({}, &agent);

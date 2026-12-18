@@ -53,7 +53,7 @@ std::optional<Theme> decode(const QByteArray& bytes) {
     return theme;
 }
 } // namespace
-QColor Theme::onAccent() const { return qGray(accent.rgb()) > 140 ? QColor("#10191a") : QColor(Qt::white); }
+QColor Theme::onAccent() const { return qGray(accent.rgb()) > 140 ? QColor("#1b1917") : QColor(Qt::white); }
 ThemeManager& ThemeManager::instance() {
     static ThemeManager manager;
     return manager;
@@ -64,10 +64,10 @@ ThemeManager::ThemeManager() {
 }
 void ThemeManager::restore() {
     themes.clear();
-    themes.insert("Dark", {"Dark", "#15191f", "#20262e", "#eef2f6", "#a2aebd", "#80e5ca", "#23443f",
-                           "#20262e", "#38424d", "#ff9c9c"});
-    themes.insert("Light", {"Light", "#f5f7fa", "#ffffff", "#182432", "#526379", "#086658", "#d4f2e9",
-                            "#ffffff", "#d2dbe4", "#a42636"});
+    themes.insert("Dark", {"Dark", "#191918", "#252523", "#f2f0eb", "#b0ada5", "#edbd91", "#44372f",
+                           "#292927", "#464540", "#ffa39b", 11});
+    themes.insert("Light", {"Light", "#f6f4f0", "#ffffff", "#26231f", "#69645f", "#874523", "#f1dfd0",
+                            "#ffffff", "#d8d4cc", "#a12b27", 11});
     QSettings settings(path(), QSettings::IniFormat);
     for (const auto& item : settings.value("themes").toList()) {
         auto t = decode(item.toByteArray());
@@ -162,7 +162,7 @@ void ThemeManager::apply(const Theme& theme) {
         QPushButton, QPlainTextEdit, QListWidget, QLineEdit {background:%3; color:%2; border:1px solid %4; border-radius:7px; padding:6px;}
         QPushButton:hover, QPushButton:focus, QPlainTextEdit:focus, QListWidget:focus, QLineEdit:focus {border-color:%5;}
         QPushButton:disabled {color:%6; background:%1;}
-        QMenu {padding:5px; border:1px solid %4;}
+        QMenu {menu-scrollable: 1; padding:5px; border:1px solid %4;}
         QMenu::item {padding:7px 20px; border-radius:5px;}
         QMenu::item:selected {background:%5; color:%7;}
         QMenu::separator {height:1px;background:%4;margin:4px;}
