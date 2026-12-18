@@ -1,5 +1,6 @@
 #include "chatBox.h"
 #include "theme.h"
+#include "shortcuts.h"
 #include "transcript.h"
 #include "config/settings.h"
 #include "modules/sessionAdapter.h"
@@ -129,7 +130,9 @@ ChatBox::ChatBox(SessionAdapter& owner, QWidget* parent) : QDialog(parent), adap
     auto* menu = new QMenu(menuButton);
     if (!adapter.conversations().empty()) {
         menu->addAction(tr("New conversation"), this, &ChatBox::newConversation);
-        connect(new QShortcut(QKeySequence::New, this), &QShortcut::activated, this, &ChatBox::newConversation);
+        newChatKey = new QShortcut(this);
+        newChatKey->setAutoRepeat(false);
+        connect(newChatKey, &QShortcut::activated, this, &ChatBox::newConversation);
         menu->addAction(tr("Conversations…"), this, &ChatBox::manageConversations);
         menu->addSeparator();
     }
@@ -207,7 +210,7 @@ ChatBox::ChatBox(SessionAdapter& owner, QWidget* parent) : QDialog(parent), adap
     layout->addWidget(inputEdit);
     auto* actions = new QHBoxLayout;
     actions->setSpacing(4);
-    attachButton = button(tr("Attach image (Ctrl+O)"));
+    attachButton = button(tr("Attach image"));
     attachButton->setObjectName("attachImage");
     recordBtn = button(tr("Record"));
     sendBtn = button(tr("Send"));
@@ -234,8 +237,10 @@ ChatBox::ChatBox(SessionAdapter& owner, QWidget* parent) : QDialog(parent), adap
             });
     connect(sendBtn, &QToolButton::clicked, this, &ChatBox::send);
     connect(attachButton, &QToolButton::clicked, this, &ChatBox::attach);
-    connect(new QShortcut(QKeySequence::Open, this), &QShortcut::activated, attachButton,
-            &QToolButton::click);
+    attachKey = new QShortcut(this);
+    attachKey->setAutoRepeat(false);
+    connect(attachKey, &QShortcut::activated, attachButton, &QToolButton::click);
+    reloadShortcuts();
     connect(removeButton, &QToolButton::clicked, this, [this] {
         attachment.clear();
         thumbnail->clear();
@@ -325,6 +330,16 @@ void ChatBox::restyle() {
     transcript->restyle();
     refresh();
 }
+void ChatBox::reloadShortcuts() {
+    const auto keys = Shortcuts::load();
+    if (newChatKey)
+        newChatKey->setKey(keys.newChat);
+    attachKey->setKey(keys.attach);
+    attachButton->setToolTip(keys.attach.isEmpty() ? tr("Attach image")
+        : tr("Attach image (%1)").arg(keys.attach.toString(QKeySequence::NativeText)));
+    ctrlEnter = keys.ctrlEnter;
+    updateComposer();
+}
 void ChatBox::updateComposer() {
     const auto& state = adapter.session().state();
     bool generating = state.generation != Generation::Idle;
@@ -340,7 +355,8 @@ void ChatBox::updateComposer() {
     sendBtn->setEnabled(stop || (enabled && draft));
     const auto& t = ThemeManager::instance().current();
     sendBtn->setIcon(symbol(stop ? Stop : Arrow, t.onAccent()));
-    auto action = generating ? tr("Cancel reply") : stop ? tr("Stop speech") : tr("Send (Enter)");
+    auto action = generating ? tr("Cancel reply") : stop ? tr("Stop speech")
+        : ctrlEnter ? tr("Send (Ctrl+Enter)") : tr("Send (Enter)");
     sendBtn->setToolTip(action);
     sendBtn->setAccessibleName(action);
 }
@@ -398,7 +414,7 @@ bool ChatBox::eventFilter(QObject* obj, QEvent* event) {
         if (event->type() == QEvent::KeyPress) {
             auto* key = static_cast<QKeyEvent*>(event);
             if ((key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter) &&
-                !key->modifiers().testFlag(Qt::ShiftModifier)) {
+                (key->modifiers() & ~Qt::KeypadModifier) == (ctrlEnter ? Qt::ControlModifier : Qt::NoModifier)) {
                 if (!composing && !key->isAutoRepeat())
                     sendBtn->click();
                 return true;

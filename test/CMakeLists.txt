@@ -9,9 +9,10 @@ add_executable(test_moduleconfig modules/test_moduleconfig.cpp)
 target_link_libraries(test_moduleconfig PRIVATE settings)
 add_test(NAME settings COMMAND test_moduleconfig)
 
-# Requires user input.
 add_executable(test_hotkey modules/test_hotkey.cpp)
-target_link_libraries(test_hotkey PRIVATE modulehotkey Qt5::Widgets)
+target_link_libraries(test_hotkey PRIVATE desktop)
+add_test(NAME shortcuts COMMAND test_hotkey)
+set_tests_properties(shortcuts PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 10)
 
 add_executable(test_desktop gui/test_desktop.cpp)
 target_link_libraries(test_desktop PRIVATE desktop Qt5::Test)

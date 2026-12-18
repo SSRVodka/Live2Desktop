@@ -90,7 +90,15 @@ int main(int argc, char** argv) {
     QApplication::sendEvent(draft, &commit);
     QTest::keyClick(draft, Qt::Key_Return, Qt::ShiftModifier);
     CHECK(!run && draft->toPlainText().contains('\n'));
+    QSettings shortcuts(paths::configDir() + "/shortcuts.ini", QSettings::IniFormat);
+    shortcuts.setValue("ctrlEnter", true);
+    shortcuts.setValue("attach", "F6");
+    chat.reloadShortcuts();
+    CHECK(chat.sendBtn->toolTip().contains("Ctrl+Enter"));
+    CHECK(chat.findChild<QToolButton*>("attachImage")->toolTip().contains("F6"));
     QTest::keyClick(draft, Qt::Key_Return);
+    CHECK(!run);
+    QTest::keyClick(draft, Qt::Key_Return, Qt::ControlModifier);
     CHECK(run && !session.state().ready());
     chat.recordBtn->click();
     session.toggleRecording(Input::Hotkey);
@@ -112,7 +120,7 @@ int main(int argc, char** argv) {
     session.toolActivity(run, "draw", false);
     session.reply(run, "");
     CHECK(session.state().ready() && session.state().history.back().attachments.size() == 1);
-    auto choose = [&](QString name, Qt::GlobalColor color) {
+    auto choose = [&](QString name, Qt::GlobalColor color, bool viaKey = false) {
         const auto filePath = dir.filePath(name);
         image.fill(color);
         if (!image.save(filePath))
@@ -127,10 +135,13 @@ int main(int argc, char** argv) {
                     dlg->reject();
             }
         });
-        chat.findChild<QToolButton*>("attachImage")->click();
+        if (viaKey)
+            QTest::keyClick(draft, Qt::Key_F6);
+        else
+            chat.findChild<QToolButton*>("attachImage")->click();
         return chat.sendBtn->isEnabled();
     };
-    CHECK(choose("first.png", Qt::red));
+    CHECK(choose("first.png", Qt::red, true));
     chat.findChild<QToolButton*>("removeImage")->click();
     CHECK(!chat.sendBtn->isEnabled());
     CHECK(choose("first.png", Qt::red) && choose("replacement.png", Qt::green));

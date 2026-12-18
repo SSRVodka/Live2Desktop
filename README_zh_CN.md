@@ -27,7 +27,9 @@ cmake --build build --config Release --target Live2Desktop --parallel 4
 
 [命令行和截图工具](docs/dev/configuration.md#skills-and-tools)默认关闭。启用后，模型可直接调用当前可用的工具。Linux 使用 Bash，Windows 使用 Windows PowerShell。在 Wayland 下使用截图功能，请在编译前安装 GIO、PipeWire 和 libpng 的开发文件。启用截图后，每次启动时选择一次显示器即可。X11 截图需要 ImageMagick 的 `import`。Windows 使用系统自带的截图接口。
 
-按 Enter 发送消息，按 Shift+Enter 换行。通过 **Chat options → Appearance** 切换深色或浅色主题。要自定义主题，先导出主题，修改 JSON 文件中的名称和颜色，再导入。参阅[主题配置](docs/dev/configuration.md#appearance)。
+在托盘菜单的 **Keyboard shortcuts** 中，可以修改新建对话、添加图片和录音的快捷键，也可以将发送键从 Enter 改为 Ctrl+Enter。按 Shift+Enter 换行。启用语音识别后，在 Windows 和 X11 下可用 Ctrl+Shift+R 全局开始或停止录音。在 Wayland 下，请使用聊天窗口的 **Record** 按钮。
+
+通过 **Chat options → Appearance** 切换深色或浅色主题。要自定义主题，先导出主题，修改 JSON 文件中的名称和颜色，再导入。参阅[主题配置](docs/dev/configuration.md#appearance)。
 
 ## 集成 libagent
 

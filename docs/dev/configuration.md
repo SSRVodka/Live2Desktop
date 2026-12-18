@@ -95,10 +95,12 @@ Each directory below contains a `Live2Desktop` subdirectory. The desktop follows
 
 | Contents | Linux base and default | Windows base |
 |---|---|---|
-| `settings.json`, `appearance.ini` | `$XDG_CONFIG_HOME` or `~/.config` | `%APPDATA%` |
+| `settings.json`, `appearance.ini`, `shortcuts.ini` | `$XDG_CONFIG_HOME` or `~/.config` | `%APPDATA%` |
 | `state.ini` | `$XDG_STATE_HOME` or `~/.local/state` | `%LOCALAPPDATA%` |
 | `history.db`, `attachments/`, `models/` | `$XDG_DATA_HOME` or `~/.local/share` | `%LOCALAPPDATA%` |
 | `app.lock` while running | `$XDG_RUNTIME_DIR` or Qt's private runtime directory, with the state directory as a fallback | `%LOCALAPPDATA%` |
+
+The tray's **Keyboard shortcuts** editor saves personal bindings in `shortcuts.ini` and applies them immediately. Clear an optional shortcut to disable it. The recording shortcut requires hearing and an interactive Windows or X11 session. Chat shortcuts also work on Wayland.
 
 The desktop records the last character, selected conversation ID, chat and avatar geometry, and [Hyprland monitor and placement](hyprland.md) in `state.ini`. When the saved character is missing from the installed catalog, the first entry is selected.
 

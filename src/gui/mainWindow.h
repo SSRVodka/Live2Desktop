@@ -17,6 +17,7 @@
 #include "utils/platformWindowManager.h"
 class SessionAdapter;
 class ChatBox;
+class GlobalHotKeyHandler;
 
 class mainWindow : public QMainWindow, public Ui::mainWindow {
     Q_OBJECT
@@ -40,6 +41,7 @@ class mainWindow : public QMainWindow, public Ui::mainWindow {
 
   private:
     ChatBox* chat = nullptr;
+    GlobalHotKeyHandler* hotkey = nullptr;
 
     void chooseCharacter();
     void loadModels();

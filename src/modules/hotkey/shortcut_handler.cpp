@@ -1,156 +1,137 @@
-
-#include <QtCore/QCoreApplication>
-
-#include "modules/hotkey/shortcut_handler.h"
-
+#include "shortcut_handler.h"
+#include <QGuiApplication>
 
 #ifdef Q_OS_LINUX
-#include "modules/hotkey/platform/hotkey_linux.h"
+#include <QSocketNotifier>
+#include <X11/XKBlib.h>
+#include <X11/keysym.h>
 
-GlobalKeyListener::GlobalKeyListener(
-    KeySym key, unsigned int mod,
-    Display *display, QObject *parent)
-    : QThread(parent), hotkey(key), xmask(mod), display(display), stop(false) {}
+struct GlobalHotKeyHandler::Binding {
+    Display* display = XOpenDisplay(nullptr);
+    std::unique_ptr<QSocketNotifier> notifier;
+    bool pressed = false;
 
+    ~Binding() {
+        notifier.reset();
+        if (display)
+            XCloseDisplay(display); // Releases all grabs on this connection.
+    }
 
-void GlobalKeyListener::run() {
-    // Get the root window
-    Window root = DefaultRootWindow(display);
-
-    KeyCode keyCode = XKeysymToKeycode(display, hotkey);
-    unsigned int modifiers = xmask;
-
-    // Grab the key combination globally
-    XGrabKey(display, keyCode, modifiers, root, True, GrabModeAsync, GrabModeAsync);
-    XSelectInput(display, root, KeyPressMask);
-    std::string origm = "Registered global key event: modifiers = "
-        + std::to_string(modifiers) + ", key = " + std::to_string(keyCode);
-    stdLogger.Info(origm.c_str());
-    
-    std::string msg = "Global hot key pressed: X11 modifiers = "
-        + std::to_string(modifiers) + ", X11 key code = " + std::to_string(keyCode);
-
-    // Event loop
-    while (!stop) {
-        XEvent event;
-        if (XPending(display) > 0) {
-            XNextEvent(display, &event);
-
-            if (event.type == KeyPress) {
-                stdLogger.Debug(msg.c_str());
-                emit keyPressed();  // Emit signal when key is pressed
+    bool start(int key, int modifiers, GlobalHotKeyHandler* owner) {
+        if (!display)
+            return false;
+        const auto symbol = key >= Qt::Key_F1 ? XK_F1 + key - Qt::Key_F1 : key;
+        const auto code = XKeysymToKeycode(display, symbol);
+        if (!code)
+            return false;
+        unsigned mask = 0;
+        if (modifiers & Qt::CTRL) mask |= ControlMask;
+        if (modifiers & Qt::SHIFT) mask |= ShiftMask;
+        if (modifiers & Qt::ALT) mask |= Mod1Mask;
+        if (modifiers & Qt::META) mask |= Mod4Mask;
+        XkbSetDetectableAutoRepeat(display, True, nullptr);
+        // XGrabKey reports conflicts asynchronously. Limit the error trap to these requests.
+        static bool conflict;
+        conflict = false;
+        auto previous = XSetErrorHandler([](Display*, XErrorEvent*) {
+            conflict = true;
+            return 0;
+        });
+        for (unsigned locks : {0, LockMask, Mod2Mask, LockMask | Mod2Mask})
+            XGrabKey(display, code, mask | locks, DefaultRootWindow(display), False, GrabModeAsync, GrabModeAsync);
+        XSync(display, False);
+        XSetErrorHandler(previous);
+        if (conflict)
+            return false;
+        notifier = std::make_unique<QSocketNotifier>(ConnectionNumber(display), QSocketNotifier::Read);
+        QObject::connect(notifier.get(), &QSocketNotifier::activated, owner, [this, owner] {
+            while (XPending(display)) {
+                XEvent event;
+                XNextEvent(display, &event);
+                if (event.type == KeyPress && !pressed) {
+                    pressed = true;
+                    emit owner->hotKeyActivate();
+                } else if (event.type == KeyRelease) {
+                    pressed = false;
+                }
             }
-        }
-        QThread::msleep(100);  // Slight delay to prevent high CPU usage
+        });
+        return true;
     }
+};
+#elif defined(Q_OS_WIN)
+#include <QAbstractNativeEventFilter>
+#include <windows.h>
 
-    // Clean up
-    XUngrabKey(display, keyCode, modifiers, root);
-}
+struct GlobalHotKeyHandler::Binding : QAbstractNativeEventFilter {
+    GlobalHotKeyHandler* handler = nullptr;
+    static constexpr int id = 0x4c32;
 
-void GlobalKeyListener::stopListening() {
-    stop = true;
-}
-
-
-KeySym GlobalHotKeyHandler::hotkey = XK_R;
-unsigned int GlobalHotKeyHandler::x_modifiers = ControlMask | ShiftMask;
-
-GlobalHotKeyHandler::GlobalHotKeyHandler(QObject *parent): QObject(parent) {
-    // Initialize X11 display
-    display = XOpenDisplay(nullptr);
-    if (!display) {
-        stdLogger.Exception("Unable to open X display");
-        listener = nullptr;
-        return;
-    }
-
-    // Start the global key listener thread
-    listener = new GlobalKeyListener(hotkey, x_modifiers, display, this);
-    connect(listener, &GlobalKeyListener::keyPressed, this, &GlobalHotKeyHandler::hotKeyActivate);
-    listener->start();
-}
-
-GlobalHotKeyHandler::~GlobalHotKeyHandler() {
-    if (!listener) return;
-    listener->stopListening();
-    listener->wait();
-    delete listener;
-
-    if (display) {
-        XCloseDisplay(display);
-    }
-}
-
-#endif
-
-#ifdef Q_OS_WIN
-#include "modules/hotkey/platform/hotkey_win.h"
-
-HHOOK GlobalHotKeyHook::g_hHook = nullptr;
-
-GlobalHotKeyHook* GlobalHotKeyHook::instance() {
-    static GlobalHotKeyHook instance;
-    return &instance;
-}
-
-GlobalHotKeyHook::GlobalHotKeyHook(QObject *parent) : QObject(parent) {
-    installHook();
-}
-
-GlobalHotKeyHook::~GlobalHotKeyHook() {
-    uninstallHook();
-}
-
-void GlobalHotKeyHook::installHook() {
-    if (!g_hHook) {
-        g_hHook = SetWindowsHookEx(WH_KEYBOARD_LL, LowLevelKeyboardProc, GetModuleHandle(nullptr), 0);
-        if (!g_hHook) {
-            std::string msg = "SetWindowsHookEx failed:" + std::to_string(GetLastError());
-            stdLogger.Exception(msg);
-        } else stdLogger.Info("Registered global hotkey hook");
-    }
-}
-
-void GlobalHotKeyHook::uninstallHook() {
-    if (g_hHook) {
-        UnhookWindowsHookEx(g_hHook);
-        g_hHook = nullptr;
-        stdLogger.Info("Unregistered global hotkey hook");
-    }
-}
-
-LRESULT CALLBACK GlobalHotKeyHook::LowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam) {
-    if (nCode == HC_ACTION) {
-        KBDLLHOOKSTRUCT *kbStruct = reinterpret_cast<KBDLLHOOKSTRUCT*>(lParam);
-        bool ctrlPressed = GetAsyncKeyState(VK_CONTROL) & 0x8000;
-        bool shiftPressed = GetAsyncKeyState(VK_SHIFT) & 0x8000;
-
-        if (wParam == WM_KEYDOWN && kbStruct->vkCode == GlobalHotKeyHandler::hotKeyChar
-            && (ctrlPressed || !GlobalHotKeyHandler::useCtrl)
-            && (shiftPressed || !GlobalHotKeyHandler::useShift)) {
-            std::string msg = std::string("Hotkey '") + GlobalHotKeyHandler::hotKeyChar + "' pressed ("
-                + std::string("with ctrl=") + std::to_string(ctrlPressed) + ", shift=" + std::to_string(shiftPressed) + ")";
-            stdLogger.Info(msg);
-
-            // 通过单例触发信号（确保在主线程）
-            QMetaObject::invokeMethod(instance(), "triggerSignal", Qt::QueuedConnection);
+    ~Binding() override {
+        if (handler) {
+            qApp->removeNativeEventFilter(this);
+            UnregisterHotKey(nullptr, id);
         }
     }
-    return CallNextHookEx(g_hHook, nCode, wParam, lParam);
-}
 
+    bool start(int key, int modifiers, GlobalHotKeyHandler* owner) {
+        UINT mask = MOD_NOREPEAT;
+        if (modifiers & Qt::CTRL) mask |= MOD_CONTROL;
+        if (modifiers & Qt::SHIFT) mask |= MOD_SHIFT;
+        if (modifiers & Qt::ALT) mask |= MOD_ALT;
+        if (modifiers & Qt::META) mask |= MOD_WIN;
+        const UINT vk = key >= Qt::Key_F1 ? VK_F1 + key - Qt::Key_F1 : key;
+        if (!RegisterHotKey(nullptr, id, mask, vk))
+            return false;
+        handler = owner;
+        qApp->installNativeEventFilter(this);
+        return true;
+    }
 
-bool GlobalHotKeyHandler::useCtrl = true;
-bool GlobalHotKeyHandler::useShift = true;
-char GlobalHotKeyHandler::hotKeyChar = 'R';
-
-GlobalHotKeyHandler::GlobalHotKeyHandler(QObject *parent): QObject(parent) {
-    this->keyHook = GlobalHotKeyHook::instance();
-    connect(this->keyHook, SIGNAL(hotKeyPressed()), this, SIGNAL(hotKeyActivate()));
-}
-
-GlobalHotKeyHandler::~GlobalHotKeyHandler() {
-}
-
+    bool nativeEventFilter(const QByteArray&, void* message, long*) override {
+        const auto* event = static_cast<MSG*>(message);
+        if (event->message != WM_HOTKEY || event->wParam != id)
+            return false;
+        emit handler->hotKeyActivate();
+        return true;
+    }
+};
 #endif
+
+GlobalHotKeyHandler::GlobalHotKeyHandler(QObject* parent) : QObject(parent) {}
+GlobalHotKeyHandler::~GlobalHotKeyHandler() = default;
+
+bool GlobalHotKeyHandler::available() {
+#ifdef Q_OS_LINUX
+    return QGuiApplication::platformName() == "xcb" && qgetenv("XDG_SESSION_TYPE") != "wayland" &&
+           qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY");
+#elif defined(Q_OS_WIN)
+    USEROBJECTFLAGS flags{};
+    return GetUserObjectInformationW(GetProcessWindowStation(), UOI_FLAGS, &flags, sizeof(flags), nullptr) &&
+           (flags.dwFlags & WSF_VISIBLE);
+#endif
+}
+
+bool GlobalHotKeyHandler::supported(const QKeySequence& sequence) {
+    if (sequence.count() != 1)
+        return sequence.isEmpty();
+    const int key = sequence[0] & ~Qt::KeyboardModifierMask;
+    if (sequence[0] & (Qt::KeypadModifier | Qt::GroupSwitchModifier))
+        return false;
+    return (key >= Qt::Key_F1 && key <= Qt::Key_F12) ||
+           ((sequence[0] & (Qt::CTRL | Qt::ALT | Qt::META)) &&
+            ((key >= Qt::Key_A && key <= Qt::Key_Z) || (key >= Qt::Key_0 && key <= Qt::Key_9)));
+}
+
+bool GlobalHotKeyHandler::bind(const QKeySequence& sequence) {
+    binding.reset();
+    if (sequence.isEmpty())
+        return true;
+    if (!available() || !supported(sequence))
+        return false;
+    auto next = std::make_unique<Binding>();
+    if (!next->start(sequence[0] & ~Qt::KeyboardModifierMask, sequence[0] & Qt::KeyboardModifierMask, this))
+        return false;
+    binding = std::move(next);
+    return true;
+}

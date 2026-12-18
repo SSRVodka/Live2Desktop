@@ -16,6 +16,7 @@
 #include "drivers/resourceLoader.h"
 
 #include "gui/chatBox.h"
+#include "gui/shortcuts.h"
 
 #include "utils/logger.h"
 #include "utils/platformWindowManager.h"
@@ -54,7 +55,16 @@ mainWindow::mainWindow(ModelCatalog& catalog, SessionAdapter& adapter)
     });
     connect(&adapter, &SessionAdapter::playbackAmplitude, animeWidget, &AnimeWidget::setLipSync);
     connect(&adapter, &SessionAdapter::playbackStopped, animeWidget, &AnimeWidget::stopLipSync);
-    auto* hotkey = new GlobalHotKeyHandler(this);
+    if (!adapter.captureEnabled())
+        return;
+    const auto key = Shortcuts::load().record;
+    if (GlobalHotKeyHandler::available())
+        hotkey = new GlobalHotKeyHandler(this);
+    if (!key.isEmpty() && (!hotkey || !hotkey->bind(key)))
+        systemTray->showMessage(appName, tr("Global shortcut %1 unavailable. Use Record in Chat.").arg(key.toString()),
+                                QSystemTrayIcon::Warning);
+    if (!hotkey)
+        return;
     connect(hotkey, &GlobalHotKeyHandler::hotKeyActivate, this, [this] {
         this->adapter.session().toggleRecording(Input::Hotkey);
         const auto& state = this->adapter.session().state();
@@ -116,6 +126,10 @@ void mainWindow::setupTray() {
     mainMenu->addAction(geoEditAction);
     mainMenu->addAction(settingsAction);
     mainMenu->addAction(tr("Service settings"), this, [this] { settings::edit(this); });
+    mainMenu->addAction(tr("Keyboard shortcuts"), this, [this] {
+        if (Shortcuts::edit(this, hotkey) && chat)
+            chat->reloadShortcuts();
+    });
     ThemeManager::instance().addMenu(mainMenu);
     mainMenu->addAction(chatAction);
     mainMenu->addMenu(switchMenu);

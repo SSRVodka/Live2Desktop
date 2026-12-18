@@ -150,6 +150,7 @@ set(MAIN_SRC
   src/gui/animeWidget.cpp
   src/gui/configDialog.cpp
   src/gui/mainWindow.cpp
+  src/gui/shortcuts.cpp
   src/gui/chatBox.cpp
   src/gui/conversations.cpp
   src/gui/theme.cpp

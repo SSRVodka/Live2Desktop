@@ -7,11 +7,13 @@
 class SessionAdapter;
 class Transcript;
 class QLabel;
+class QShortcut;
 class ChatBox final : public QDialog {
     Q_OBJECT
   public:
     explicit ChatBox(SessionAdapter& adapter, QWidget* parent = nullptr);
     void setCharacter(const QString& name);
+    void reloadShortcuts();
     QTextEdit* inputEdit;
     QToolButton *sendBtn, *recordBtn;
 
@@ -45,4 +47,6 @@ class ChatBox final : public QDialog {
     QByteArray attachment;
     QString character;
     bool composing = false;
+    bool ctrlEnter = false;
+    QShortcut *newChatKey = nullptr, *attachKey;
 };
