@@ -1,0 +1,90 @@
+# Configuration for multimodal sessions
+
+The [desktop](architecture.md#next-phase-delivery-order) configures the agent, transcription and synthesis independently. A text-only agent needs only its own profile. An application with its own agent can use either speech service on its own.
+
+## Ownership
+
+| Owner | Persistent data | What crosses the boundary |
+|---|---|---|
+| Desktop composition | Versioned user settings, selected agent, speech routes and credential references | Typed options for the selected backend and each enabled service |
+| Agent backend | Conversation history, tools in progress and any checkpoints | Conversation IDs, snapshots and [events](interaction.md) |
+| Desktop and renderer | Catalog, selected character, asset metadata and [window placement](hyprland.md) | Supported actions, playback progress and presentation state |
+| Inference service | Model files, runtime parameters and hardware choices | Service endpoint, model identifier and supported protocol features |
+
+The library accepts C++ values or their C ABI equivalents. It never locates desktop files, reads environment variables or depends on Qt settings. The desktop uses nlohmann/json for document edits, validates values in Qt-free code and supplies credentials only to the relevant adapter. Other hosts can construct sessions entirely in memory.
+
+## Proposed schema
+
+Use one per-user `settings.json` under the desktop application configuration directory. The loader and editor support only the current schema. The example below uses loopback endpoints.
+
+```json
+{
+  "schema_version": 1,
+  "active_agent": "local",
+  "agents": {
+    "local": {
+      "backend": "builtin",
+      "chat": {
+        "endpoint": "http://127.0.0.1:8888/v1/chat/completions",
+        "model": "chat-model",
+        "stream": true,
+        "credential_env": "LLM_API_KEY"
+      },
+      "mcp": { "enabled": false, "servers": {} }
+    }
+  },
+  "speech": {
+    "stt": {
+      "endpoint": "http://127.0.0.1:8081/v1/audio/transcriptions",
+      "model": "recognizer",
+      "mode": "recording",
+      "timeout_ms": 30000
+    },
+    "tts": {
+      "endpoint": "http://127.0.0.1:8082/v1/audio/speech",
+      "model": "synthesizer",
+      "voice": "default",
+      "mode": "wav",
+      "timeout_ms": 30000
+    }
+  }
+}
+```
+
+- **Agent selection.** An absent `active_agent` leaves agent interaction off. Otherwise resolve the name to one profile and a registered backend. The built-in adapter reads `chat` and optional `mcp`. External and host adapters validate their own options. Inactive profiles can survive a round trip without their adapters installed.
+- **Speech.** Omit either service to disable that conversion. Use complete endpoint URLs and separate model, timeout and optional credential references. Default to recorded push-to-talk and complete WAV segments. Opt into recorded transcript SSE, live Realtime input or incremental audio output only with a compatible endpoint. Live automatic turn detection needs one declared boundary source. See the [speech contract](speech.md#optional-capabilities).
+- **Routing.** Validate requested modalities against the backend at session creation and again for each turn. Native agent audio takes precedence in its declared direction when voice is requested. Use configured conversion only for the missing direction. Never duplicate captions as speech or reroute microphone data after a failure. Keep typed input usable when voice is unavailable.
+- **Defaults.** A fresh installation can show the avatar and edit settings with just `{"schema_version": 1}`. No microphone, network connection, listener or tool process starts from parsing settings. Keep service examples separate from the installed defaults.
+
+## Load, edit and apply
+
+```mermaid
+flowchart TB
+    User["User settings"] --> Parse["Read version and validate candidate"]
+    Defaults["Defaults when settings.json is absent"] --> Parse
+    Editor["Desktop editor"] --> Parse
+    Parse -->|Invalid| Error["Report field path and retain last valid settings"]
+    Parse -->|Explicit save| Save["Atomically replace user document"]
+    Parse -->|Valid load| Values["Typed settings"]
+    Save -->|Success| Values
+    Values --> Select["Resolve selected options and credentials"]
+    Select --> Session["New session"]
+```
+
+1. Read only `settings.json`. If it is absent, start with services disabled. Reject malformed documents and unsupported schema versions without rewriting them. Keep any active session running and let the user correct the document in the editor.
+2. Check selected references, required fields, URL schemes, positive timeouts, port ranges and mutually exclusive speech modes. Allow loopback HTTP for local services. Require explicit secure endpoints for remote traffic. Report the field path and reason without echoing secrets. Check live capabilities separately when connecting.
+3. Have the editor use the same validation path as startup. Commit validated edits atomically with `QSaveFile`. Closing unchanged writes nothing. A failed save leaves the previous file and active settings intact.
+4. Bind one immutable settings snapshot per session. Apply service edits on the next session and indicate pending changes in the UI. An explicit reconnect cancels and drains current work before replacing adapters. Changing an avatar or moving a window never reconnects a backend.
+
+## Credentials and packaging
+
+Each service can name an environment variable in `credential_env`. Resolve it when opening a session. If the variable is missing, report the affected service and leave it disabled. Keep resolved values out of files, logs and session snapshots.
+
+Package the default settings from source. Builds and upgrades leave the per-user document untouched.
+
+## Delivery checks
+
+- Start with no settings file and verify that the avatar and editor work without starting any service.
+- Exercise text-only, speech-only, native audio and mixed sessions. Verify exactly one route per direction.
+- Check invalid profile names, unsupported versions, missing credentials and failed writes. Save an edit during playback and verify that only the next session uses it.
+- Verify that rebuilding preserves user edits and that packages contain only the default settings.
