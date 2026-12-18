@@ -25,13 +25,18 @@ Live2Desktop 的核心是 **`libagent`**。这是我们为多模态智能体开�
 
 ```json
 {
-  "enabled": true,
-  "endpoint": "http://127.0.0.1:8888/v1/chat/completions",
-  "model": "your-chat-model",
-  "api_key": "",
-  "api_key_env": "",
-  "stream": true,
-  "images": false
+    "enabled": true,
+    "endpoint": "https://api.deepseek.com/chat/completions",
+    "model": "deepseek-flash",
+    "api_key": "",
+    "api_key_env": "",
+    "stream": true,
+    "images": true,
+    "extra_body": {
+        "thinking": {"type": "enabled"},
+        "reasoning_effort": "low"
+    },
+    "timeout_ms": 30000
 }
 ```
 
@@ -51,6 +56,8 @@ Live2Desktop 的核心是 **`libagent`**。这是我们为多模态智能体开�
 | 语音输入 | 将 `agent.physical.hearing.enabled` 设为 `true`。在 `stt` 下填写 `endpoint`（通常以 `/v1/audio/transcriptions` 结尾）和 `model`。初次使用建议将 `mode` 设为 `recording`。 | 允许应用访问麦克风。点击 **Record** 开始说话，再点击 **Stop recording**。如果已启用聊天，转写结果会自动发送。 |
 | 语音朗读 | 将 `agent.physical.speech.enabled` 设为 `true`。在 `tts` 下填写 `endpoint`（通常以 `/v1/audio/speech` 结尾）、`model` 和音色 `voice`。初次使用建议将 `mode` 设为 `wav`。 | 发送 `/say 你好` 试听。只想手动朗读时，将 `speech` 下的 `auto_speak` 设为 `false`。 |
 
+**想在本机处理语音？** 你可以自行部署 [RapidSpeech.cpp](https://github.com/RapidAI/RapidSpeech.cpp/blob/main/examples/server/README.md) 或者 [audio.cpp](https://github.com/0xShug0/audio.cpp) 或者 [kokoro-tts](https://github.com/remsky/Kokoro-FastAPI) 或者其他类似解决方案，在本机运行语音转写（STT）和语音合成（TTS）服务。如果服务监听 8080 端口，将 `stt.endpoint` 设为 `http://127.0.0.1:8080/v1/audio/transcriptions`，将 `tts.endpoint` 设为 `http://127.0.0.1:8080/v1/audio/speech`。模型和音色请按服务端的实际配置填写。
+
 <details>
 <summary>流式输出与语音选项</summary>
 
@@ -59,6 +66,12 @@ Live2Desktop 的核心是 **`libagent`**。这是我们为多模态智能体开�
 - 有可用工具时，角色可能会等到最终回复确定后才开始朗读。如果希望边生成边朗读，请启用 `stream` 和 `auto_speak`，将 `agent.tools.history_search.enabled` 设为 `false`，并保持其他工具、技能和 MCP 关闭。已保存的对话仍可查看。
 
 </details>
+
+## 添加自己的 Live2D 角色
+
+1. 退出 Live2Desktop，打开解压目录中的 `bin/Resources`（Windows）或 `share/Live2Desktop/Resources`（Linux）。
+2. 将导出的模型文件夹完整复制到 `Resources` 中，保留贴图、动作等文件及其目录结构。文件夹名称要与 `.model3.json` 前的文件名一致，例如 `Resources/Luna/Luna.model3.json`。
+3. 打开 `Resources/config.json`，在 `model` 数组末尾追加文件夹名称（例如 `"Luna"`），保留原有条目。保存后重新启动应用，在托盘菜单中选择 **Switch → Luna**。
 
 ## 个性化设置
 
@@ -78,6 +91,10 @@ Live2Desktop 的核心是 **`libagent`**。这是我们为多模态智能体开�
 - **命令行**在 Linux 下使用 Bash，在 Windows 下使用 Windows PowerShell。
 
 </details>
+
+> [!IMPORTANT]
+>
+> 目前 CLI 没有沙箱环境。你在启用 CLI 时需要自行确保模型调用 CLI 的安全性，本应用不对大模型执行恶意或错误指令造成的损失负责。
 
 ## 常见问题
 

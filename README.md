@@ -25,13 +25,18 @@ In **Service settings**, find `model` inside `agent`. Set `enabled` to `true`, e
 
 ```json
 {
-  "enabled": true,
-  "endpoint": "http://127.0.0.1:8888/v1/chat/completions",
-  "model": "your-chat-model",
-  "api_key": "",
-  "api_key_env": "",
-  "stream": true,
-  "images": false
+    "enabled": true,
+    "endpoint": "https://api.deepseek.com/chat/completions",
+    "model": "deepseek-flash",
+    "api_key": "",
+    "api_key_env": "",
+    "stream": true,
+    "images": true,
+    "extra_body": {
+        "thinking": {"type": "enabled"},
+        "reasoning_effort": "low"
+    },
+    "timeout_ms": 30000
 }
 ```
 
@@ -51,6 +56,8 @@ Each feature is optional. You can use different providers for chat, transcriptio
 | Microphone | Set `agent.physical.hearing.enabled` to `true`. Under `stt`, set `endpoint` (usually ending in `/v1/audio/transcriptions`) and `model`. Start with `mode` set to `recording`. | Allow microphone access. Click **Record**, speak, then click **Stop recording**. With chat enabled, the transcript is sent as your message. |
 | Spoken replies | Set `agent.physical.speech.enabled` to `true`. Under `tts`, set `endpoint` (usually ending in `/v1/audio/speech`), `model` and `voice`. Start with `mode` set to `wav`. | Send `/say Hello` to test playback. Set `auto_speak` under `speech` to `false` for manual playback only. |
 
+**Prefer to run speech locally?** You can host speech-to-text (STT) and text-to-speech (TTS) on your own computer with [RapidSpeech.cpp](https://github.com/RapidAI/RapidSpeech.cpp/blob/main/examples/server/README.md) or  [audio.cpp](https://github.com/0xShug0/audio.cpp) or [kokoro-tts](https://github.com/remsky/Kokoro-FastAPI) or others solutions. For a server listening on port 8080, use `http://127.0.0.1:8080/v1/audio/transcriptions` for `stt.endpoint` and `http://127.0.0.1:8080/v1/audio/speech` for `tts.endpoint`. Choose the models and voice you loaded on the server.
+
 <details>
 <summary>Streaming and voice options</summary>
 
@@ -59,6 +66,12 @@ Each feature is optional. You can use different providers for chat, transcriptio
 - With tools available, speech can wait for the final answer. For phrase-by-phrase speech, enable `stream` and `auto_speak`, disable `agent.tools.history_search.enabled` and leave other tools, skills and MCP off. Your saved conversations remain available.
 
 </details>
+
+## Add your own Live2D character
+
+1. Exit Live2Desktop. In the extracted package, open `bin/Resources` on Windows or `share/Live2Desktop/Resources` on Linux.
+2. Copy the entire exported model folder into `Resources`, keeping its textures, motions and other files together. The folder name must match the part before `.model3.json`, as in `Resources/Luna/Luna.model3.json`.
+3. In `Resources/config.json`, append the folder name (for example, `"Luna"`) to the `model` array. Keep the existing entries. Save, relaunch and select **Switch → Luna** in the tray.
 
 ## Make it yours
 
@@ -78,6 +91,10 @@ Screen capture and shell commands are off by default. Enable `agent.tools.screen
 - **Commands** use Bash on Linux and Windows PowerShell on Windows.
 
 </details>
+
+>  [!IMPORTANT]
+>
+> Currently, the CLI lacks a sandbox environment. When enabling the CLI, you must personally ensure the safety of model-driven CLI execution; this application is not liable for any damages resulting from the execution of malicious or erroneous commands by the large language model.
 
 ## If something goes wrong
 
