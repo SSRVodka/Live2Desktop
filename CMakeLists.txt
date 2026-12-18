@@ -142,6 +142,7 @@ set(MOC_HEADERS
 set(MAIN_SRC
   src/config/settings.cpp
   src/modules/sessionAdapter.cpp
+  src/modules/conversationTitles.cpp
 
 
   src/drivers/allocator.cpp
@@ -153,6 +154,7 @@ set(MAIN_SRC
   src/gui/configDialog.cpp
   src/gui/mainWindow.cpp
   src/gui/chatBox.cpp
+  src/gui/conversations.cpp
   src/gui/theme.cpp
   src/gui/transcript.cpp
 )

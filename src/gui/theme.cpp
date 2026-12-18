@@ -169,6 +169,9 @@ void ThemeManager::apply(const Theme& theme) {
         QFrame#divider {background:%4;}
         QFrame#composer {background:%3;border:1px solid %4;border-radius:%8px;}
         QTextEdit#draft {background:transparent; color:%2; border:none; padding:0;}
+        QTreeWidget#conversationList {background:%1;border:none;outline:none;}
+        QTreeWidget#conversationList::item {padding:0 6px;}
+        QTreeWidget#conversationList::item:selected {background:%5;color:%7;}
         QListView#conversation {background:%1;border:none;outline:none;}
         QLabel#muted {color:%6;}
         QLabel#notice {color:%9;}

@@ -72,7 +72,7 @@ int main(int argc, char** argv) {
     Operation run = 0;
     CallbackProvider agent("test", {true, true}, [&](const auto&, auto id, const auto&) { run = id; });
     SessionAdapter adapter({}, &agent);
-    auto& session = adapter.session;
+    auto& session = adapter.session();
     ChatBox chat(adapter);
     chat.resize(360, 600);
     chat.show();
@@ -186,7 +186,7 @@ int main(int argc, char** argv) {
     } model;
     std::atomic<bool> release{false};
     SessionAdapter tools({}, &model);
-    auto& active = tools.session;
+    auto& active = tools.session();
     CHECK(active.addTool({"draw", "Draw an image", "{}", [&](auto&, auto& stop) {
         while (!release && !stop)
             std::this_thread::sleep_for(std::chrono::milliseconds(1));

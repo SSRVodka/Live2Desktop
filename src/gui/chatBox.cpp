@@ -108,9 +108,15 @@ ChatBox::ChatBox(SessionAdapter& owner, QWidget* parent) : QDialog(parent), adap
     root->setSpacing(0);
     auto* header = new QHBoxLayout;
     header->setContentsMargins(18, 11, 14, 11);
+    conversationsButton = button(tr("Conversations"));
+    conversationsButton->setObjectName("conversations");
+    conversationsButton->setVisible(!adapter.conversations().empty());
+    connect(conversationsButton, &QToolButton::clicked, this, &ChatBox::manageConversations);
+    header->addWidget(conversationsButton);
     auto* details = new QVBoxLayout;
     details->setSpacing(3);
     title = new QLabel;
+    title->setObjectName("conversationTitle");
     title->setTextFormat(Qt::PlainText);
     title->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     status = new QLabel;
@@ -121,10 +127,16 @@ ChatBox::ChatBox(SessionAdapter& owner, QWidget* parent) : QDialog(parent), adap
     header->addLayout(details, 1);
     menuButton = button(tr("Chat options"));
     auto* menu = new QMenu(menuButton);
+    if (!adapter.conversations().empty()) {
+        menu->addAction(tr("New conversation"), this, &ChatBox::newConversation);
+        connect(new QShortcut(QKeySequence::New, this), &QShortcut::activated, this, &ChatBox::newConversation);
+        menu->addAction(tr("Conversations…"), this, &ChatBox::manageConversations);
+        menu->addSeparator();
+    }
     menu->addAction(tr("Service settings"), this, [this] { settings::edit(this); });
     themes.addMenu(menu);
     menu->addSeparator();
-    clear = menu->addAction(tr("Clear conversation"), this, [this] { adapter.session.submit("/clear"); });
+    clear = menu->addAction(tr("Clear conversation"), this, [this] { adapter.session().submit("/clear"); });
     menuButton->setMenu(menu);
     menuButton->setPopupMode(QToolButton::InstantPopup);
     header->addWidget(menuButton);
@@ -133,7 +145,7 @@ ChatBox::ChatBox(SessionAdapter& owner, QWidget* parent) : QDialog(parent), adap
     line->setObjectName("divider");
     line->setFixedHeight(1);
     root->addWidget(line);
-    transcript = new Transcript(adapter.session, this);
+    transcript = new Transcript(adapter.session(), this);
     root->addWidget(transcript, 1);
     empty = new QWidget;
     auto* welcome = new QVBoxLayout(empty);
@@ -211,6 +223,10 @@ ChatBox::ChatBox(SessionAdapter& owner, QWidget* parent) : QDialog(parent), adap
     root->addLayout(footer);
 
     connect(&themes, &ThemeManager::changed, this, &ChatBox::restyle);
+    conversationId = QString::fromStdString(adapter.session().id());
+    connect(&adapter, &SessionAdapter::conversationChanged, this, &ChatBox::switchConversation);
+    connect(&adapter, &SessionAdapter::conversationsChanged, this, &ChatBox::updateTitle);
+    connect(&adapter, &SessionAdapter::conversationDeleted, this, [this](const QString& id) { drafts.remove(id); });
     connect(&adapter, &SessionAdapter::stateChanged, this, &ChatBox::refresh);
     connect(inputEdit, &QTextEdit::textChanged, this, &ChatBox::updateComposer);
     connect(inputEdit->document()->documentLayout(), &QAbstractTextDocumentLayout::documentSizeChanged, this,
@@ -228,7 +244,7 @@ ChatBox::ChatBox(SessionAdapter& owner, QWidget* parent) : QDialog(parent), adap
         updateComposer();
     });
     connect(recordBtn, &QToolButton::clicked, this,
-            [this] { adapter.session.toggleRecording(Input::Dialog); });
+            [this] { adapter.session().toggleRecording(Input::Dialog); });
     connect(qApp, &QCoreApplication::aboutToQuit, this, &ChatBox::saveGeometrySetting);
 
     auto area = (parent ? parent->screen() : QGuiApplication::primaryScreen())->availableGeometry();
@@ -244,6 +260,27 @@ ChatBox::ChatBox(SessionAdapter& owner, QWidget* parent) : QDialog(parent), adap
     if (inputEdit->isEnabled())
         inputEdit->setFocus();
 }
+void ChatBox::switchConversation() {
+    if (!inputEdit->toPlainText().isEmpty() || !attachment.isEmpty())
+        drafts.insert(conversationId, {inputEdit->toPlainText(), attachment});
+    conversationId = QString::fromStdString(adapter.session().id());
+    auto draft = drafts.take(conversationId);
+    composing = false;
+    attachment = draft.image;
+    thumbnail->clear();
+    if (!attachment.isEmpty())
+        thumbnail->setPixmap(QPixmap::fromImage(QImage::fromData(attachment).scaled(
+            80, 54, Qt::KeepAspectRatio, Qt::SmoothTransformation)));
+    inputEdit->setPlainText(draft.text);
+    inputEdit->moveCursor(QTextCursor::End);
+    auto* next = new Transcript(adapter.session(), this);
+    delete layout()->replaceWidget(transcript, next);
+    delete transcript;
+    transcript = next;
+    updateTitle();
+    refresh();
+    inputEdit->setFocus();
+}
 void ChatBox::saveGeometrySetting() {
     if (!isMinimized())
         paths::state().setValue("chat/geometry", saveGeometry());
@@ -257,12 +294,16 @@ void ChatBox::resizeEvent(QResizeEvent* event) {
     updateTitle();
 }
 void ChatBox::updateTitle() {
-    title->setText(title->fontMetrics().elidedText(character, Qt::ElideRight, title->width()));
-    title->setToolTip(character);
+    auto text = adapter.title();
+    if (text.isEmpty())
+        text = character;
+    title->setText(title->fontMetrics().elidedText(text, Qt::ElideRight, title->width()));
+    title->setToolTip(text);
 }
 void ChatBox::setCharacter(const QString& name) {
     character = name;
     updateTitle();
+    refresh();
 }
 void ChatBox::restyle() {
     const auto& t = ThemeManager::instance().current();
@@ -274,6 +315,7 @@ void ChatBox::restyle() {
     font.setPixelSize(qMax(12, t.fontSize - 2));
     font.setWeight(QFont::Normal);
     status->setFont(font);
+    conversationsButton->setIcon(symbol(Chat, t.text));
     menuButton->setIcon(symbol(More, t.text));
     attachButton->setIcon(symbol(Attach, t.secondaryText));
     removeButton->setIcon(symbol(Remove, t.secondaryText));
@@ -286,7 +328,7 @@ void ChatBox::restyle() {
     refresh();
 }
 void ChatBox::updateComposer() {
-    const auto& state = adapter.session.state();
+    const auto& state = adapter.session().state();
     bool generating = state.generation != Generation::Idle;
     bool draft = !inputEdit->toPlainText().trimmed().isEmpty() || !attachment.isEmpty();
     bool stop = generating || (state.playback != Playback::Idle && !draft);
@@ -305,7 +347,7 @@ void ChatBox::updateComposer() {
     sendBtn->setAccessibleName(action);
 }
 void ChatBox::refresh() {
-    const auto& state = adapter.session.state();
+    const auto& state = adapter.session().state();
     transcript->sync();
     bool started = transcript->model()->rowCount() > 0;
     transcript->setVisible(started);
@@ -331,23 +373,24 @@ void ChatBox::refresh() {
         activity = tr("Transcribing…");
     else if (recording)
         activity = tr("Recording…");
-    else if (adapter.session.usingTools())
+    else if (adapter.session().usingTools())
         activity = tr("Using tools…");
     else if (state.generation != Generation::Idle)
         activity = tr("Thinking…");
     if (state.playback == Playback::Playing)
-        activity = adapter.session.usingTools() ? tr("Speaking and using tools") : tr("Speaking");
+        activity = adapter.session().usingTools() ? tr("Speaking and using tools") : tr("Speaking");
     else if (state.playback == Playback::Synthesizing)
         activity = tr("Preparing speech…");
-    status->setText(activity);
-    bool error = !state.error.empty();
+    status->setText(adapter.conversations().empty() ? activity : activity + "  /  " + character);
+    const auto failure = adapter.error();
+    bool error = !failure.isEmpty();
     auto role = error ? "notice" : "muted";
     if (notice->objectName() != role) {
         notice->setObjectName(role);
         notice->style()->unpolish(notice);
         notice->style()->polish(notice);
     }
-    notice->setText(QString::fromStdString(error ? state.error : state.transcript));
+    notice->setText(error ? failure : QString::fromStdString(state.transcript));
     notice->setVisible(!notice->text().isEmpty());
     updateComposer();
 }
@@ -368,18 +411,18 @@ bool ChatBox::eventFilter(QObject* obj, QEvent* event) {
     return QDialog::eventFilter(obj, event);
 }
 void ChatBox::send() {
-    const auto& state = adapter.session.state();
+    const auto& state = adapter.session().state();
     auto text = inputEdit->toPlainText().toStdString();
     if (state.generation != Generation::Idle ||
         (state.playback != Playback::Idle && inputEdit->toPlainText().trimmed().isEmpty() &&
          attachment.isEmpty())) {
-        adapter.session.cancel();
+        adapter.session().cancel();
         return;
     }
     std::vector<Frame> parts;
     if (!attachment.isEmpty())
         parts.push_back({Modality::Image, attachment.toStdString(), 0, 0, "image/png"});
-    if (adapter.session.submit(text, std::move(parts))) {
+    if (adapter.session().submit(text, std::move(parts))) {
         attachment.clear();
         thumbnail->clear();
         inputEdit->clear();

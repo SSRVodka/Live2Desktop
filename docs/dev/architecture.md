@@ -80,7 +80,13 @@ The character, conversation and run have separate identities. Changing character
 
 ### Chat presentation
 
-The Qt 5 Widgets chat window starts at 420 by 720 logical pixels where space permits. Its geometry, theme and draft are independent of the avatar. The header shows the character name and activity. Status and service errors stay separate from the transcript.
+The Qt 5 Widgets chat window starts at 420 by 720 logical pixels where space permits. The header shows the conversation title, character and activity. Open **Conversations** to create, rename, switch or delete chats. The picker marks the current chat and busy conversations. Each chat keeps its own unsent text and image in memory. Only the selected conversation ID survives a restart alongside the saved history.
+
+The [desktop adapter](../../src/modules/sessionAdapter.cpp) polls the selected session and any background sessions still generating replies. Switching detaches the previous session from the shared audio devices, stops recording and playback, and connects the selected session to the avatar and chat. Late audio callbacks carry unique operation IDs. Inactive sessions close when their turns finish. The adapter retains background errors for the corresponding conversation. Character switches leave the selected conversation unchanged.
+
+[Live2Desktop](../../src/modules/conversationTitles.cpp) requests a title once after the first successful exchange in a new chat. A separate in-memory session uses the same model and credentials with a dedicated prompt and short excerpts of the user message and final answer. It has no devices, advertised tools, skills, attachments or persistent history. The desktop applies the result by conversation ID, even if the user switches away. A manual name takes priority. Clearing or deleting a chat discards an outstanding title request. A failed title request leaves the existing name and chat intact.
+
+Deletion requires confirmation. Stop a busy turn or wait for it to finish first. Deleting the last conversation opens a new empty chat. The `/clear` command keeps the current title and ID.
 
 On opening, chat renders the newest 100 records and any active reply. Scrolling to the top requests earlier messages through `Session::page(beforeId, limit)`. The first visible message anchors the scroll position as older rows are inserted. Streaming replies and tool rows update in place. A tool row shows the call, status, result and attachments. If an asynchronous tool starts a gesture, the row can distinguish acceptance from the final action outcome. Restoring a view never repeats tool execution.
 

@@ -53,7 +53,7 @@ Reserve less than the total token budget and require a positive compaction targe
 
 Wayland takes precedence when both display variables are set. Wayland capture requires the ScreenCast portal, PipeWire and a [portal-enabled build](architecture.md#standalone-build). The picker opens once when Live2Desktop starts with screenshots enabled. The rest of the app can start while you decide. Cancelling or revoking access leaves the tool unavailable until the next launch.
 
-A headless build excludes screenshots even when settings request them. Missing displays, helpers and interpreters disable the affected tool independently. Unavailable tools are omitted from [discovery](libagent.md#tool-registry). Enable image input for a vision model to receive captured pixels.
+A headless build excludes screenshots even when settings request them. Missing displays, helpers and interpreters disable the affected tool independently. Every request advertises enabled, available built-ins with their full schemas. [Tool discovery](libagent.md#tool-registry) covers host and MCP tools. Enable image input for a vision model to receive captured pixels.
 
 ### Speech and listening
 
@@ -100,13 +100,13 @@ Each directory below contains a `Live2Desktop` subdirectory. The desktop follows
 | `history.db`, `attachments/`, `models/` | `$XDG_DATA_HOME` or `~/.local/share` | `%LOCALAPPDATA%` |
 | `app.lock` while running | `$XDG_RUNTIME_DIR` or Qt's private runtime directory, with the state directory as a fallback | `%LOCALAPPDATA%` |
 
-The desktop records the last character, chat and avatar geometry, and [Hyprland monitor and placement](hyprland.md) in `state.ini`. When the saved character is missing from the installed catalog, the first entry is selected.
+The desktop records the last character, selected conversation ID, chat and avatar geometry, and [Hyprland monitor and placement](hyprland.md) in `state.ini`. When the saved character is missing from the installed catalog, the first entry is selected.
 
 The installation can be read-only. Both the editor and renderer prefer `models/<name>.model3.json` in the data directory when present. The first edit creates this override. Assets referenced by the file still resolve from the installed model directory. Remove the override with the app closed to restore the bundled metadata. Standalone libagent uses the data directory chosen by its host.
 
 ### Changing installations
 
-Existing files stay in place. On Windows, close the app before copying existing `settings.json` and `appearance.ini` from the local folder to the roaming folder. Keep any relative agent files with them. To retain existing conversations, copy `history.db` and `attachments/` together from the roaming folder to the local folder. Back up any destination files first. On both platforms, select the character and position the windows once to save new restart state.
+Existing files stay in place. On Windows, close the app before copying existing `settings.json` and `appearance.ini` from the local folder to the roaming folder. Keep any relative agent files with them. To retain existing conversations, copy `history.db` and `attachments/` together from the roaming folder to the local folder. Back up any destination files first. Previously saved desktop messages appear in the Default conversation. On both platforms, select the character and position the windows once to save new restart state.
 
 ## Appearance
 

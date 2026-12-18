@@ -202,7 +202,7 @@ int main(int argc, char** argv) {
     agent::Operation generation = 0;
     agent::CallbackProvider model("default", {}, [&](auto&, auto id, auto&) { generation = id; });
     SessionAdapter voiceSession(talking, &model, std::move(speaker));
-    auto& live = voiceSession.session;
+    auto& live = voiceSession.session();
     for (int i = 0; i < 2; ++i) {
         AnimeWidget widget;
         widget.initialModel("Hiyori");
@@ -277,11 +277,11 @@ int main(int argc, char** argv) {
         }
     }
     CHECK(server.hasPendingConnections());
-    CHECK(adapter.session.state().history.size() == 1);
+    CHECK(adapter.session().state().history.size() == 1);
     ChatBox reopened(adapter, nullptr);
     CHECK(!reopened.inputEdit->isEnabled() && reopened.sendBtn->isEnabled());
     reopened.sendBtn->click();
-    CHECK(reopened.inputEdit->isEnabled() && adapter.session.state().history.empty());
+    CHECK(reopened.inputEdit->isEnabled() && adapter.session().state().history.empty());
 
     server.nextPendingConnection()->close();
     settings.enableMcp = true;
@@ -289,7 +289,7 @@ int main(int argc, char** argv) {
     settings.servers["fixture"].args = {"--tool"};
     settings.llm.stream = false;
     SessionAdapter tools(settings);
-    CHECK(tools.toolsReady() && tools.session.submit("draw"));
+    CHECK(tools.toolsReady() && tools.session().submit("draw"));
     auto respond = [&](QByteArray body) {
         if (!QTest::qWaitFor([&] { return server.hasPendingConnections(); }, 2000))
             return QByteArray{};
@@ -312,8 +312,8 @@ int main(int argc, char** argv) {
             R"({"choices":[{"message":{"tool_calls":[{"id":"a","function":{"name":"draw","arguments":"{}"}}]}}]})")
             .contains("draw"));
     CHECK(respond(R"({"choices":[{"message":{"content":"done"}}]})").contains("drawn"));
-    CHECK(QTest::qWaitFor([&] { return tools.session.state().ready(); }, 2000));
-    auto& history = tools.session.state().history;
+    CHECK(QTest::qWaitFor([&] { return tools.session().state().ready(); }, 2000));
+    auto& history = tools.session().state().history;
     CHECK(history.size() == 4 && history[2].attachments.size() == 1 && history.back().text == "done");
     ChatBox restored(tools, nullptr);
 

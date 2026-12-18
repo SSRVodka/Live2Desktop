@@ -35,7 +35,7 @@ mainWindow::mainWindow(ModelCatalog& catalog, SessionAdapter& adapter)
     if (!adapter.toolsReady())
         systemTray->showMessage(appName, tr("MCP initialization failed"), QSystemTrayIcon::Warning);
     connect(&adapter, &SessionAdapter::stateChanged, this, [this] {
-        switch (this->adapter.session.state().activity()) {
+        switch (this->adapter.session().state().activity()) {
         case Activity::Listening:
             animeWidget->setExpression("listening");
             break;
@@ -54,8 +54,8 @@ mainWindow::mainWindow(ModelCatalog& catalog, SessionAdapter& adapter)
     connect(&adapter, &SessionAdapter::playbackStopped, animeWidget, &AnimeWidget::stopLipSync);
     auto* hotkey = new GlobalHotKeyHandler(this);
     connect(hotkey, &GlobalHotKeyHandler::hotKeyActivate, this, [this] {
-        this->adapter.session.toggleRecording(Input::Hotkey);
-        const auto& state = this->adapter.session.state();
+        this->adapter.session().toggleRecording(Input::Hotkey);
+        const auto& state = this->adapter.session().state();
         if (state.capture == Capture::Recording && state.microphone == Input::Hotkey)
             systemTray->showMessage(appName, tr("Recording started"));
     });
