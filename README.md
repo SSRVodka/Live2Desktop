@@ -4,9 +4,12 @@
 
 [简体中文](README_zh_CN.md) | [Download a release](https://github.com/SSRVodka/Live2Desktop/releases)
 
-Live2Desktop brings an animated Live2D character to your Windows or Linux desktop. The character works offline. Connect a local or hosted model to chat and share images, then add voice services to talk out loud.
+Live2Desktop brings an animated Live2D character to your Windows or Linux desktop. We wanted a companion that could help with the work in front of you. The character works offline. Connect a local or hosted model to chat, then add voice services if you’d like to talk out loud.
 
-We wanted a desktop companion that could listen and respond while you work. You can follow a reply as it arrives, watch the character’s lips move in sync with its voice and interrupt it to ask another question. Switch characters without losing your place, or start another chat while a reply finishes in the background.
+- **Built-in tools** let the agent search the current conversation for earlier decisions. You can also enable screenshots to ask about an error on screen or shell commands to check which version of a program is installed. Both are off by default.
+- **Skills** let you teach the agent how you like a task done. Install a skill or write your own in Markdown to translate with a preferred glossary, review a draft or turn notes into a checklist.
+
+Live2Desktop runs on **`libagent`**, a native C++ library we built for multimodal agents. It brings text, images, voice and tools together in one conversation.
 
 ## First launch
 
