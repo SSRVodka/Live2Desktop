@@ -10,8 +10,8 @@ struct Endpoint {
     explicit operator bool() const { return !endpoint.empty(); }
 };
 struct LLMConfig : Endpoint {
-    std::string system_prompt;
-    bool stream = true, enable_thinking = false, images = false;
+    std::string system_prompt, extraBody = "{}";
+    bool stream = true, images = false;
 };
 struct SpeechConfig : Endpoint {
     std::string mode, voice, language;

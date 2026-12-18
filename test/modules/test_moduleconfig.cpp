@@ -45,7 +45,17 @@ int main() {
     a["chat"] = {
         {"model", "chat"}, {"endpoint", "https://example.org/chat"}, {"credential_env", "L2D_TEST_TOKEN"}};
     a["mcp"] = {{"enabled", true}, {"servers", {{"disabled", {{"enabled", false}}}}}};
+    CHECK(ModuleConfig::parse(j.dump()).llm.extraBody == "{}");
+    auto& extra = a["chat"]["extra_body"];
+    extra = Json::array();
+    CHECK(rejected());
+    for (auto field : {"model", "messages", "stream", "tools", "api_key"}) {
+        extra = {{field, "override"}};
+        CHECK(rejected());
+    }
+    extra = Json::parse(R"({"reasoning_effort":"low","options":{"flags":[true,false]}})");
     auto config = ModuleConfig::parse(j.dump());
+    CHECK(Json::parse(config.llm.extraBody) == extra);
     CHECK(config.enableMcp && config.servers.empty() && config.llm.api_key.empty());
     qunsetenv("L2D_TEST_TOKEN");
     CHECK(!config.resolveCredentials().empty() && !config.llm && !config.enableMcp);

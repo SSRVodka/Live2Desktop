@@ -1,5 +1,7 @@
 #include "modules/chat/openai_client.h"
 #include <QCoreApplication>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTest>
@@ -68,6 +70,16 @@ int main(int argc, char** argv) {
 
     LLMConfig config;
     config.stream = false;
+    config.system_prompt = "Answer briefly.";
+    config.extraBody = R"({"reasoning_effort":"low","options":{"budget":128}})";
+    auto checkBody = [&] {
+        const auto body = QJsonDocument::fromJson(request.mid(request.indexOf("\r\n\r\n") + 4)).object();
+        const auto first = body["messages"].toArray().first().toObject();
+        return !body.contains("extra_body") && body["reasoning_effort"] == "low" &&
+               body["options"].toObject()["budget"].toInt() == 128 &&
+               body["stream"].toBool() == config.stream && first["role"] == "system" &&
+               first["content"] == "Answer briefly.";
+    };
     config.endpoint = "http://127.0.0.1:" + std::to_string(server.serverPort()) + "/v1/chat/completions";
     TestAdapter io;
     auto& session = io.session;
@@ -77,7 +89,7 @@ int main(int argc, char** argv) {
     payload = R"({"choices":[{"message":{"content":"hello"}}]})";
     CHECK(session.submit("question") && ready());
     CHECK(state.history.size() == 2 && state.history.back().text == "hello" && io.spoken == 1);
-    CHECK(request.contains("question"));
+    CHECK(request.contains("question") && checkBody());
 
     config.stream = true;
     io.client = std::make_unique<Chat::Client>(session, config, QJsonArray(), 500);
@@ -85,6 +97,7 @@ int main(int argc, char** argv) {
     payload = "data: {\"choices\":[{\"delta\":{\"content\":\"one\"}}]}\r\n\r\n"
               "data: {\"choices\":[{\"delta\":{\"content\":\"two\"}}]}";
     CHECK(session.submit("again") && ready());
+    CHECK(checkBody());
     CHECK(state.history.back().text == "onetwo" && request.contains("hello") && io.spoken == 2);
     request.clear();
     payload =

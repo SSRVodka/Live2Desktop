@@ -37,10 +37,9 @@ void Client::request(Operation id, const std::vector<Message>& history) {
     std::string body;
     try {
         body = openai::chatRequest(
-            history, settings.model, settings.system_prompt + (settings.enable_thinking ? " /think" : ""),
-            settings.stream,
-            tools.isEmpty() ? std::string{}
-                            : QJsonDocument(tools).toJson(QJsonDocument::Compact).toStdString());
+            history, settings.model, settings.system_prompt, settings.stream,
+            tools.isEmpty() ? std::string{} : QJsonDocument(tools).toJson(QJsonDocument::Compact).toStdString(),
+            settings.extraBody);
     } catch (const std::exception&) {
         session.fail(id, "Invalid chat input");
         return;

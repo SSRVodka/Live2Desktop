@@ -47,13 +47,21 @@ Json encode(const Message& m) {
 }
 } // namespace
 std::string chatRequest(const std::vector<Message>& messages, const std::string& model,
-                        const std::string& prompt, bool stream, const std::string& toolsJson) {
+                        const std::string& prompt, bool stream, const std::string& toolsJson,
+                        const std::string& extraBodyJson) {
+    auto j = Json::parse(extraBodyJson);
+    if (!j.is_object())
+        throw std::invalid_argument("Expected a JSON object for extra_body");
+    for (auto key : reservedChatFields)
+        if (j.contains(key))
+            throw std::invalid_argument("Reserved field in extra_body");
     Json list = Json::array();
     if (!prompt.empty())
         list.push_back({{"role", "system"}, {"content", prompt}});
     for (auto& message : messages)
         list.push_back(encode(message));
-    Json j = {{"model", model}, {"messages", std::move(list)}};
+    j["model"] = model;
+    j["messages"] = std::move(list);
     if (stream)
         j["stream"] = true;
     if (!toolsJson.empty())

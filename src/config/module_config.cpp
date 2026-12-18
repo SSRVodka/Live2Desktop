@@ -1,4 +1,5 @@
 #include "config/module_config.h"
+#include "interaction/openai.h"
 #include <nlohmann/json.hpp>
 #include <cstdlib>
 #include <regex>
@@ -67,7 +68,14 @@ ModuleConfig ModuleConfig::parse(const std::string& text) {
                 out.llm.system_prompt = j.value("system_prompt", "");
                 out.llm.stream = j.value("stream", true);
                 out.llm.images = j.value("images", false);
-                out.llm.enable_thinking = j.value("enable_thinking", false);
+                if (j.contains("extra_body")) {
+                    path += ".extra_body";
+                    const auto& extra = j.at("extra_body");
+                    check(extra.is_object(), "JSON object");
+                    for (auto key : interaction::openai::reservedChatFields)
+                        check(!extra.contains(key), std::string("reserved field ") + key);
+                    out.llm.extraBody = extra.dump();
+                }
             }
             path = "active_agent.mcp";
             if (out.llm && profile.contains("mcp")) {
