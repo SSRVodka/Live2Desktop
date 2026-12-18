@@ -12,6 +12,7 @@ class AnimeWidget : public QOpenGLWidget {
     ~AnimeWidget() override;
     void initialModel(const std::string& name) { selected = name; }
     bool switchModel(const std::string& name, const AvatarEngine::Commit& commit = {});
+    void setExpression(std::string name) { cue = std::move(name); }
     void setLipSync(float rms) { speech=rms; }
     void stopLipSync() { speech = {}; }
     AvatarCapabilities capabilities() const;
@@ -27,7 +28,7 @@ class AnimeWidget : public QOpenGLWidget {
 
   private:
     void cleanup();
-    std::string selected;
+    std::string selected, cue = "idle", applied;
     QElapsedTimer clock;
     std::optional<float> speech;
     std::unique_ptr<AvatarEngine> engine;

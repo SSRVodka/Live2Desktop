@@ -6,7 +6,6 @@
 #include <iostream>
 using namespace interaction;
 
-
 #define CHECK(expr)                                                                                          \
     do {                                                                                                     \
         if (!(expr)) {                                                                                       \
@@ -16,7 +15,7 @@ using namespace interaction;
     } while (false)
 
 struct TestAdapter : SessionServices, IAgentBackend {
-    Session session{*this,*this};
+    Session session{*this, *this};
     std::unique_ptr<Chat::Client> client;
     int spoken = 0;
     std::vector<ToolCall> calls;
@@ -25,6 +24,11 @@ struct TestAdapter : SessionServices, IAgentBackend {
         client->request(id, messages);
     }
     void cancelRequest() override { client->cancel(); }
+    Capabilities capabilities() const override {
+        Capabilities c;
+        c.speech = true;
+        return c;
+    }
     void changed() override {}
     void runTools(Operation id, std::vector<ToolCall> batch) override {
         calls = std::move(batch);
@@ -45,14 +49,17 @@ int main(int argc, char** argv) {
     QObject::connect(&server, &QTcpServer::newConnection, [&] {
         auto* peer = server.nextPendingConnection();
         QObject::connect(peer, &QTcpSocket::readyRead, peer, [&, peer] {
-            if (hold) return;
+            if (hold)
+                return;
             request += peer->readAll();
             const auto end = request.indexOf("\r\n\r\n");
-            if (end < 0) return;
+            if (end < 0)
+                return;
             const QByteArray key = "Content-Length: ";
             const int pos = request.indexOf(key) + key.size();
             const int length = request.mid(pos, request.indexOf("\r\n", pos) - pos).toInt();
-            if (request.size() < end + 4 + length) return;
+            if (request.size() < end + 4 + length)
+                return;
             const auto start = "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " +
                                QByteArray::number(payload.size()) + "\r\n\r\n";
             peer->write(start + payload.left(17));
@@ -64,7 +71,7 @@ int main(int argc, char** argv) {
     });
 
     LLMConfig config;
-    config.stream=false;
+    config.stream = false;
     config.endpoint = "http://127.0.0.1:" + std::to_string(server.serverPort()) + "/v1/chat/completions";
     TestAdapter io;
     auto& session = io.session;

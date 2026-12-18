@@ -84,21 +84,30 @@ int main(int argc, char** argv) {
         QObject::connect(&audio, &AudioHandler::failed, [&] { ++failures; });
         QObject::connect(&audio, &AudioHandler::partial, [&] { ++partials; });
         QObject::connect(&audio, &AudioHandler::transcribed, [&](quint64 id, QString text) {
-            if (id == 1 && text == "yes")
+            if (text == "yes") {
+                qInfo() << mode << (id == 1 ? "cold" : "warm") << timer.nsecsElapsed() / 1000
+                        << "us to transcript";
                 ++finals;
+            }
         });
-        int before = finals;
-        audio.record(1);
-        timer.start();
-        audio.transcribe(1);
-        CHECK(QTest::qWaitFor([&] { return before != finals; }, 2000));
+        for (int id : {1, 2}) {
+            int before = finals;
+            audio.record(id);
+            timer.start();
+            audio.transcribe(id);
+            CHECK(QTest::qWaitFor([&] { return before != finals; }, 2000));
+        }
         CHECK(received.contains("RIFF") && received.contains("speech.wav") && failures == 0);
     }
-    CHECK(partials == 1 && finals == 2);
+    CHECK(partials == 2 && finals == 4);
+
     auto devices = std::make_unique<Devices>();
     auto* sink = devices.get();
     AudioHandler audio(stt, tts, std::move(devices));
     int drained = 0;
+    QObject::connect(&audio, &AudioHandler::playing, [&](quint64 id) {
+        qInfo() << (id == 2 ? "cold" : "warm") << timer.nsecsElapsed() / 1000 << "us to first write";
+    });
     QObject::connect(&audio, &AudioHandler::failed, [&] { ++failures; });
     QObject::connect(&audio, &AudioHandler::stopped, [&] { ++drained; });
     payload = QByteArray::fromStdString(wav({24000}, std::string(16000, 'A')));
@@ -106,6 +115,7 @@ int main(int argc, char** argv) {
         cut = 2048;
         delayed.clear();
         sink->sound.clear();
+        timer.start();
         audio.speak(2 + i, "first");
         audio.finishSpeech(2 + i);
         CHECK(QTest::qWaitFor([&] { return sink->started; }, 2000));
@@ -115,18 +125,39 @@ int main(int argc, char** argv) {
         CHECK(QTest::qWaitFor([&] { return drained == i + 1; }, 2000));
         CHECK(sink->sound == QByteArray(64000, 'A') && failures == 0);
     }
+    cut = 0;
+    sink->sound.clear();
+    payload = QByteArray::fromStdString(wav({24000}, std::string(4000, 'B')));
+    audio.speak(4, "first");
+    audio.speak(4, "second");
+    audio.finishSpeech(4);
+    CHECK(QTest::qWaitFor([&] { return drained == 3; }, 2000));
+    CHECK(sink->sound == QByteArray(32000, 'B'));
     sink->stall = true;
+    payload = QByteArray::fromStdString(wav({24000}, std::string(400000, 'C')));
     cut = 0;
     audio.speak(5, "blocked");
     audio.finishSpeech(5);
     QTest::qWait(60);
+    timer.start();
     audio.stopSpeech();
+    qInfo() << "stop" << timer.nsecsElapsed() / 1000 << "us";
     sink->stall = false;
     sink->sound.clear();
     payload = "bad wave";
     audio.speak(6, "bad");
     audio.finishSpeech(6);
     CHECK(QTest::qWaitFor([&] { return failures == 1; }, 2000) && sink->sound.isEmpty());
+    audio.speak(6, "stale");
+    QTest::qWait(50);
+    CHECK(failures == 1 && sink->sound.isEmpty());
+    tts.mode = "pcm";
+    AudioHandler raw({}, tts, std::make_unique<Devices>());
+    payload = QByteArray(3200, 0);
+    QObject::connect(&raw, &AudioHandler::stopped, [&] { ++drained; });
+    raw.speak(7, "raw");
+    raw.finishSpeech(7);
+    CHECK(QTest::qWaitFor([&] { return drained == 4; }, 2000));
 #ifdef HAVE_REALTIME
     QWebSocketServer live("test", QWebSocketServer::NonSecureMode);
     CHECK(live.listen(QHostAddress::LocalHost));
@@ -166,8 +197,8 @@ int main(int argc, char** argv) {
         session.record(10);
         if (!automatic)
             session.transcribe(10);
-        CHECK(QTest::qWaitFor([&] { return finals == 3 + int(automatic); }, 2000));
+        CHECK(QTest::qWaitFor([&] { return finals == 5 + int(automatic); }, 2000));
     }
-    CHECK(commits == 1 && boundaries == 2 && finals == 4);
+    CHECK(commits == 1 && boundaries == 2 && finals == 6);
 #endif
 }

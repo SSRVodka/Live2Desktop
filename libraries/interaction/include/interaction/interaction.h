@@ -5,6 +5,16 @@
 extern "C" {
 #endif
 #define IA_VERSION 1u
+#define IA_INPUT_IMAGE 1u
+#define IA_INPUT_AUDIO 2u
+#define IA_OUTPUT_AUDIO 4u
+typedef struct {
+    int kind; /* IA_IMAGE or IA_AUDIO */
+    const void* data;
+    size_t length;
+    uint64_t sequence, timestamp_us;
+    const char* format;
+} ia_frame;
 typedef struct ia_session ia_session;
 typedef enum { IA_OK, IA_INVALID, IA_BUSY, IA_STALE, IA_ERROR } ia_status;
 typedef enum {
@@ -37,10 +47,14 @@ typedef struct {
     void (*event)(void*, int kind, uint64_t operation, const void*, size_t);
     void (*request)(void*, uint64_t operation, const char* text, size_t);
     void (*cancel)(void*, uint64_t operation);
+    uint32_t capabilities;
+    void (*input)(void*, uint64_t operation, const ia_frame*);
 } ia_callbacks;
 uint32_t ia_version(void);
 ia_status ia_open(const ia_callbacks*, ia_session**);
 ia_status ia_submit(ia_session*, const char*, size_t);
+ia_status ia_submit_frame(ia_session*, const char* text, size_t length, const ia_frame*);
+ia_status ia_output(ia_session*, uint64_t operation, const ia_frame*);
 ia_status ia_delta(ia_session*, uint64_t operation, uint64_t sequence, const char*, size_t, int committed);
 ia_status ia_finish(ia_session*, uint64_t operation);
 ia_status ia_cancel(ia_session*);

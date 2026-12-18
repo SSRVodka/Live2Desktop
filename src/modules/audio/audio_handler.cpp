@@ -1,3 +1,4 @@
+#include "interaction/openai.h"
 #include "audio_handler.h"
 #include <QHttpMultiPart>
 #include <QJsonDocument>
@@ -36,7 +37,7 @@ struct AudioHandler::State {
     std::unique_ptr<AudioDevices> devices;
     QNetworkAccessManager* net;
     QTimer *capture, *playback, *deadline;
-    quint64 recording = 0, speech = 0;
+    quint64 recording = 0, speech = 0, retired = 0;
     QNetworkReply *upload = nullptr, *download = nullptr;
     QByteArray recordingData, response;
     QString preview, item;
@@ -227,16 +228,8 @@ void AudioHandler::live() {
     auto* ws = s->socket = new QWebSocket(QString(), QWebSocketProtocol::VersionLatest, this);
     s->deadline->start(s->stt.timeoutMs);
     connect(ws, &QWebSocket::connected, this, [this, ws] {
-        QJsonObject tx{{"model", QString::fromStdString(s->stt.model)}};
-        if (!s->stt.language.empty())
-            tx["language"] = QString::fromStdString(s->stt.language);
-        QJsonObject input{{"format", QJsonObject{{"type", "audio/pcm"}, {"rate", 24000}}},
-                          {"transcription", tx},
-                          {"turn_detection", QJsonValue::Null}};
-        if (s->stt.automatic)
-            input["turn_detection"] = QJsonObject{{"type", "server_vad"}};
-        QJsonObject config{{"type", "transcription"}, {"audio", QJsonObject{{"input", input}}}};
-        ws->sendTextMessage(json({{"type", "session.update"}, {"session", config}}));
+        auto message = interaction::openai::realtime(s->stt.model, s->stt.language, s->stt.automatic);
+        ws->sendTextMessage(QString::fromStdString(message));
     });
     connect(ws, &QWebSocket::textMessageReceived, this,
             [this](QString message) { transcriptMessage(message.toUtf8()); });
@@ -298,6 +291,8 @@ void AudioHandler::transcriptMessage(const QByteArray& bytes) {
 }
 
 void AudioHandler::speak(quint64 id, const QString& text) {
+    if (id <= s->retired)
+        return;
     if (!s->speech) {
         s->speech = id;
         if (!s->tts) {
@@ -332,13 +327,11 @@ void AudioHandler::next() {
     auto r = request(s->tts);
     r.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     const bool raw = s->tts.mode == "pcm";
-    QJsonObject body{{"input", s->segments.dequeue()},
-                     {"model", QString::fromStdString(s->tts.model)},
-                     {"voice", QString::fromStdString(s->tts.voice)},
-                     {"response_format", raw ? "pcm" : "wav"}};
+    auto body =
+        interaction::openai::synthesize(s->segments.dequeue().toStdString(), s->tts.model, s->tts.voice, raw);
     s->decoder.emplace(s->output, raw ? std::optional<Format>(Format{24000}) : std::nullopt);
     s->hasSamples = false;
-    s->download = s->net->post(r, json(body));
+    s->download = s->net->post(r, QByteArray::fromStdString(body));
     s->download->setReadBufferSize(65536);
 }
 void AudioHandler::pump() {
@@ -396,6 +389,8 @@ void AudioHandler::pump() {
     }
 }
 void AudioHandler::stopSpeech() {
+    if (s->speech)
+        s->retired = s->speech;
     s->speech = 0;
     s->playback->stop();
     s->devices->stopOutput();

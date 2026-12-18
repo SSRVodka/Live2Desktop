@@ -3,7 +3,6 @@
 #include <iostream>
 using namespace interaction;
 
-
 #define CHECK(expr)                                                                                          \
     do {                                                                                                     \
         if (!(expr)) {                                                                                       \
@@ -16,7 +15,8 @@ struct FakeAvatar final : AvatarEngine {
     std::string name;
     std::optional<float> rms;
     bool load(const std::string& next, const Commit& commit) override {
-        if (commit && !commit()) return false;
+        if (commit && !commit())
+            return false;
         name = next;
         return true;
     }
@@ -31,6 +31,11 @@ struct Fake : SessionServices, IAgentBackend {
     Operation requestId = 0, toolId = 0, captureId = 0, speechId = 0;
     int requests = 0, stops = 0, inputs = 0;
     std::string spoken;
+    Capabilities capabilities() const override {
+        Capabilities c;
+        c.speech = true;
+        return c;
+    }
     void changed() override {}
     void request(Operation id, const std::vector<Message>&) override {
         requestId = id;
@@ -52,10 +57,11 @@ struct Fake : SessionServices, IAgentBackend {
 
 int main() {
     Fake io;
-    Session session(io,io);
+    Session session(io, io);
     const auto& state = session.state();
     session.toggleRecording(Input::Hotkey);
     session.toggleRecording(Input::Dialog);
+    CHECK(state.activity() == Activity::Listening);
     CHECK(io.inputs == 1 && state.capture == Capture::Recording);
     session.toggleRecording(Input::Hotkey);
     session.transcript(io.captureId, "hello");
@@ -67,6 +73,7 @@ int main() {
     CHECK(state.generation == Generation::Tools && state.playback == Playback::Idle);
     FakeAvatar fake;
     AvatarEngine& avatar = fake;
+    CHECK(state.activity() == Activity::Thinking && !avatar.expression("thinking"));
     CHECK(avatar.load("first"));
     avatar.resize(128, 128);
     avatar.look(0, 1);
@@ -90,7 +97,7 @@ int main() {
     CHECK(io.stops == 1 && state.playback == Playback::Idle);
     session.toggleRecording(Input::Dialog);
     session.transcript(io.captureId, "   ");
-    CHECK(state.ready() && io.requests == 2);
+    CHECK(state.activity() == Activity::Idle && state.ready() && io.requests == 2);
     CHECK(session.submit("/say local") && io.spoken == "local");
     CHECK(!session.stopped(speaking));
     CHECK(state.playback == Playback::Synthesizing);

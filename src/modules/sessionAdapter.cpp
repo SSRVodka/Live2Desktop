@@ -20,6 +20,7 @@ SessionAdapter::SessionAdapter(const ModuleConfig& settings)
         tools.append(QJsonObject{{"type", "function"}, {"function", function}});
     }
     caps.text = bool(settings.llm);
+    caps.automaticCapture = settings.stt.mode == "realtime" && settings.stt.automatic;
     caps.image = settings.llm.images;
     caps.speech = bool(settings.tts);
     if (settings.llm)
@@ -79,19 +80,37 @@ void SessionAdapter::runTools(Operation id, std::vector<ToolCall> calls) {
     activeBatch = id;
     QtConcurrent::run(&workers, [this, id, calls = std::move(calls)] {
         std::vector<std::string> results;
+        std::vector<Frame> pictures;
         for (const auto& call : calls) {
             if (activeBatch != id)
                 return;
             try {
-                results.push_back(mcp->call(call.name, call.arguments));
+                auto result = mcp->call(call.name, call.arguments);
+                auto content = QJsonDocument::fromJson(QByteArray::fromStdString(result));
+                if (content.isArray()) {
+                    QJsonArray parts;
+                    for (auto entry : content.array()) {
+                        auto part = entry.toObject();
+                        if (part["type"] == "image") {
+                            auto bytes = QByteArray::fromBase64(part["data"].toString().toLatin1());
+                            if (!bytes.isEmpty() && bytes.size() <= 16 * 1024 * 1024)
+                                pictures.push_back({Modality::Image, bytes.toStdString(), 0, 0,
+                                                    part["mimeType"].toString().toStdString()});
+                            parts.append(QJsonObject{{"type", "text"}, {"text", "Image returned"}});
+                        } else
+                            parts.append(entry);
+                    }
+                    result = QJsonDocument(parts).toJson(QJsonDocument::Compact).toStdString();
+                }
+                results.push_back(std::move(result));
             } catch (const std::exception& e) {
                 results.push_back("Tool failed: " + std::string(e.what()));
             }
         }
         QMetaObject::invokeMethod(
             this,
-            [this, id, results = std::move(results)]() mutable {
-                session.toolResults(id, std::move(results));
+            [this, id, results = std::move(results), pictures = std::move(pictures)]() mutable {
+                session.toolResults(id, std::move(results), std::move(pictures));
             },
             Qt::QueuedConnection);
     });

@@ -2,6 +2,7 @@
 #include "stream.h"
 #include <functional>
 #include <vector>
+#include <set>
 
 namespace interaction {
 struct ToolCall {
@@ -15,7 +16,7 @@ struct Message {
 };
 struct Capabilities {
     bool text = true, image = false, audioInput = false, audioOutput = false;
-    bool speech = true;
+    bool speech = false, automaticCapture = false;
 };
 enum class Generation { Idle, Awaiting, Streaming, Tools };
 enum class Capture { Idle, Recording, Transcribing };
@@ -50,6 +51,8 @@ struct Event {
     Operation operation;
     uint64_t sequence;
     std::string payload;
+    Operation run;
+    const Frame* frame; // Borrowed for this callback only.
 };
 
 // Backends own the conversation. A hosted service can use just the latest turn.
@@ -59,11 +62,12 @@ class IAgentBackend {
     virtual Capabilities capabilities() const { return {}; }
     virtual void request(Operation, const std::vector<Message>&) = 0;
     virtual void cancelRequest() = 0;
-    virtual void runTools(Operation, std::vector<ToolCall>) = 0;
+    virtual bool ownsTools() const { return false; }
+    virtual void runTools(Operation, std::vector<ToolCall>) {}
     const std::vector<Message>& snapshot() const { return history; }
     void begin(Message);
     void complete(Message);
-    bool resolve(const std::vector<std::string>&);
+    bool resolve(const std::vector<std::string>&, std::vector<Frame>);
     void abandon();
     void clear();
 
@@ -91,7 +95,7 @@ struct SessionState {
     Playback playback = Playback::Idle;
     Input microphone = Input::Dialog;
     std::string partial, error, transcript;
-    bool voiceActive = false;
+    bool voiceActive = false, automaticCapture = false;
     bool ready() const { return capture == Capture::Idle && generation == Generation::Idle; }
     Activity activity() const;
 };
@@ -113,7 +117,8 @@ class Session {
     void chunk(Operation id, std::string delta, bool committed = false);
     Flow receive(Operation id, const Frame& frame, bool committed = false);
     void reply(Operation id, std::string text, std::vector<ToolCall> calls = {});
-    void toolResults(Operation id, std::vector<std::string> results);
+    void toolResults(Operation id, std::vector<std::string> results, std::vector<Frame> pictures = {});
+    void toolActivity(Operation id, std::string callId, bool started);
     void fail(Operation id, std::string error);
     bool playing(Operation id);
     bool stopped(Operation id);
@@ -125,15 +130,18 @@ class Session {
     SessionState data;
     Operation next = 0, run = 0, generation = 0, recording = 0, speech = 0;
     uint64_t serial = 0, expected[3]{};
-    std::vector<Listener> listeners;
+    std::deque<Listener> listeners;
     std::deque<std::function<void()>> pending;
     bool busy = false;
     std::vector<Frame> images;
     size_t spoken = 0;
-    bool nativeAudio = false, allowed = false;
-    bool submitNow(std::string, std::vector<Frame>);
+    bool nativeAudio = false, allowed = false, provisional = false, speechFailed = false;
+    std::set<std::string> activeTools, finishedTools;
+    uint64_t lastTime[3]{};
+    size_t queuedBytes = 0;
+    bool submitNow(std::string, std::vector<Frame>, bool commands = true);
     void dispatch(std::function<void()>);
-    void notify(Kind, Operation, std::string payload = {});
+    void notify(Kind, Operation, std::string payload = {}, const Frame* frame = nullptr);
     bool accepts(Operation id) const;
     void ask();
     void commit(bool final, bool phrase = false);

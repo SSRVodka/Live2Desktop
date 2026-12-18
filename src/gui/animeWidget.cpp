@@ -29,6 +29,7 @@ void AnimeWidget::initializeGL() {
     engine = createCubismEngine();
     resizeGL(width(), height());
     if (!engine->load(selected)) stdLogger.Exception("Failed to load the selected avatar");
+    applied.clear();
     clock.start();
 }
 
@@ -37,7 +38,10 @@ bool AnimeWidget::switchModel(const std::string& name, const AvatarEngine::Commi
     makeCurrent();
     const bool loaded = engine->load(name, commit);
     doneCurrent();
-    if (loaded) selected = name;
+    if (loaded) {
+        selected = name;
+        applied.clear();
+    }
     return loaded;
 }
 
@@ -49,6 +53,10 @@ AvatarCapabilities AnimeWidget::capabilities() const {
 
 void AnimeWidget::paintGL() {
     const float elapsed = clock.restart() / 1000.f;
+    if (cue != applied) {
+        applied = cue;
+        if (!engine->expression(cue) && cue != "idle") engine->expression("idle");
+    }
     engine->draw(qMin(elapsed, 0.1f), speech);
 }
 

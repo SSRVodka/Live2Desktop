@@ -1,11 +1,11 @@
 #pragma once
-#include "interaction/session.h"
+#include "interaction/openai.h"
 #include "config/module_config.h"
 #include <QJsonArray>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QTimer>
-#include <map>
+#include <memory>
 
 namespace Chat {
 class Client final : public QObject {
@@ -16,8 +16,6 @@ class Client final : public QObject {
     void cancel();
 
   private:
-    void consume(bool final);
-    void parse(const QByteArray& payload);
     void finish();
     interaction::Session& session;
     LLMConfig settings;
@@ -26,9 +24,7 @@ class Client final : public QObject {
     QNetworkReply* pending = nullptr;
     QTimer timeout;
     interaction::Operation operation = 0;
-    QByteArray buffer;
-    std::map<int, interaction::ToolCall> calls;
-    std::string text;
-    bool malformed = false;
+    std::shared_ptr<interaction::openai::ChatResponse> response;
+    QTimer phrase;
 };
 } // namespace Chat

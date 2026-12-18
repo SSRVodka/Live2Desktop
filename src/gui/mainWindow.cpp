@@ -37,6 +37,14 @@ mainWindow::mainWindow(ModelCatalog& catalog, SessionAdapter& adapter)
 
     if (!adapter.toolsReady())
         systemTray->showMessage(appName, tr("MCP initialization failed"), QSystemTrayIcon::Warning);
+    connect(&adapter, &SessionAdapter::stateChanged, this, [this] {
+        switch (this->adapter.session.state().activity()) {
+        case Activity::Listening: animeWidget->setExpression("listening"); break;
+        case Activity::Thinking: animeWidget->setExpression("thinking"); break;
+        case Activity::Speaking: animeWidget->setExpression("speaking"); break;
+        case Activity::Idle: animeWidget->setExpression("idle"); break;
+        }
+    });
     connect(&adapter, &SessionAdapter::playbackAmplitude, animeWidget, &AnimeWidget::setLipSync);
     connect(&adapter, &SessionAdapter::playbackStopped, animeWidget, &AnimeWidget::stopLipSync);
     auto* hotkey = new GlobalHotKeyHandler(this);

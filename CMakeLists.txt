@@ -86,7 +86,7 @@ message(STATUS "Target build type: ${CMAKE_BUILD_TYPE}")
 if(BUILD_SHARED_LIBS)
   message(STATUS "Target libraries type: shared")
 else()
-  message(STATUS "Taregt libraries type: static")
+  message(STATUS "Target libraries type: static")
 endif()
 
 set(FRAMEWORK_SOURCE "OpenGL")
@@ -101,8 +101,8 @@ endif()
 
 # Find Qt libraries
 find_package(Qt5 5.15 COMPONENTS Core Gui Widgets Concurrent Network Multimedia REQUIRED)
-if(NOT INTERACTION_AUDIO)
-  message(FATAL_ERROR "The desktop needs INTERACTION_AUDIO. Use CORE_ONLY for a text-only build.")
+if(NOT INTERACTION_AUDIO OR NOT INTERACTION_OPENAI)
+  message(FATAL_ERROR "The desktop needs INTERACTION_AUDIO and INTERACTION_OPENAI. Use CORE_ONLY to omit them.")
 endif()
 
 # Make executable app.

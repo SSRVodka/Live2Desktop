@@ -29,8 +29,9 @@ class Model final : public Csm::CubismUserModel {
     void StartRandomMotion(const Csm::csmChar* group, Csm::csmInt32 priority);
     void SetRandomExpression();
 
+    bool SetExpression(const Csm::csmChar* expressionID);
+
   private:
-    void SetExpression(const Csm::csmChar* expressionID);
     void MotionEventFired(const Csm::csmString& eventValue) override;
     bool SetupModel(Csm::ICubismModelSetting* setting);
     bool SetupTextures();

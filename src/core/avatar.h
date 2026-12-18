@@ -20,5 +20,6 @@ public:
     // A silent playback frame has value zero. No value leaves the engine free to use motion audio.
     virtual void draw(float seconds, std::optional<float> speechRms) = 0;
     virtual void look(float x, float y) = 0;
+    virtual bool expression(const std::string&) { return false; }
     virtual void tap() = 0;
 };

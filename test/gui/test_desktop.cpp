@@ -5,6 +5,8 @@
 #include "config/jsonFile.h"
 #include <QApplication>
 #include <QTcpServer>
+#include <QTcpSocket>
+#include <iostream>
 #include <QTemporaryDir>
 #include <QTest>
 #include <filesystem>
@@ -30,9 +32,32 @@ bool rendered(AnimeWidget& widget) {
     return visible > 1000 && clear > 1000;
 }
 
+// A real stdio peer keeps discovery and tool execution in the desktop integration test.
+int toolServer() {
+    using Json = nlohmann::json;
+    for (std::string line; std::getline(std::cin, line);) {
+        auto request = Json::parse(line);
+        if (!request.contains("id"))
+            continue;
+        Json result = {{"capabilities", Json::object()}};
+        if (request["method"] == "tools/list")
+            result = Json::parse(
+                R"({"tools":[{"name":"draw","description":"draw","inputSchema":{"type":"object","properties":{}}}]})");
+        if (request["method"] == "tools/call" && request["params"]["name"] == "draw")
+            result = Json::parse(
+                R"({"content":[{"type":"text","text":"drawn"},{"type":"image","mimeType":"image/png","data":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="}]})");
+        Json response = {{"jsonrpc", "2.0"}, {"id", request["id"]}, {"result", result}};
+        std::cout << response.dump() << std::endl;
+    }
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    if (argc == 2 && std::string(argv[1]) == "--tool")
+        return toolServer();
 #ifdef Q_OS_LINUX
-    if (qEnvironmentVariableIsEmpty("DISPLAY") && qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY")) return 77;
+    if (qEnvironmentVariableIsEmpty("DISPLAY") && qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY"))
+        return 77;
 #endif
     QApplication app(argc, argv);
     namespace fs = std::filesystem;
@@ -57,7 +82,8 @@ int main(int argc, char** argv) {
     QTcpServer server;
     CHECK(server.listen(QHostAddress::LocalHost));
     ModuleConfig settings;
-    settings.llm.endpoint = "http://127.0.0.1:" + std::to_string(server.serverPort()) + "/v1/chat/completions";
+    settings.llm.endpoint =
+        "http://127.0.0.1:" + std::to_string(server.serverPort()) + "/v1/chat/completions";
     SessionAdapter adapter(settings);
     {
         ChatBox chat(adapter, nullptr);
@@ -86,6 +112,7 @@ int main(int argc, char** argv) {
         CHECK(!widget.switchModel("Hiyori", [] { return false; }));
         CHECK(rendered(widget));
         QTest::mouseClick(&widget, Qt::LeftButton);
+        widget.setExpression("speaking");
         widget.setLipSync(0.3f);
         widget.resize(480, 340);
         QTest::qWait(120);
@@ -99,6 +126,44 @@ int main(int argc, char** argv) {
     CHECK(!reopened.inputEdit->isEnabled() && reopened.sendBtn->isEnabled());
     reopened.sendBtn->click();
     CHECK(reopened.inputEdit->isEnabled() && adapter.session.state().history.empty());
+
+    server.nextPendingConnection()->close();
+    QTcpServer port;
+    CHECK(port.listen(QHostAddress::LocalHost));
+    settings.enableMcp = true;
+    settings.port = port.serverPort();
+    port.close();
+    settings.servers["fixture"].command = app.applicationFilePath().toStdString();
+    settings.servers["fixture"].args = {"--tool"};
+    settings.llm.stream = false;
+    SessionAdapter tools(settings);
+    CHECK(tools.toolsReady() && tools.session.submit("draw"));
+    auto respond = [&](QByteArray body) {
+        if (!QTest::qWaitFor([&] { return server.hasPendingConnections(); }, 2000))
+            return QByteArray{};
+        auto* peer = server.nextPendingConnection();
+        QByteArray request;
+        if (!QTest::qWaitFor(
+                [&] {
+                    request += peer->readAll();
+                    return request.endsWith("}");
+                },
+                2000))
+            return QByteArray{};
+        peer->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " +
+                    QByteArray::number(body.size()) + "\r\n\r\n" + body);
+        peer->disconnectFromHost();
+        return request;
+    };
+    CHECK(
+        respond(
+            R"({"choices":[{"message":{"tool_calls":[{"id":"a","function":{"name":"draw","arguments":"{}"}}]}}]})")
+            .contains("draw"));
+    CHECK(respond(R"({"choices":[{"message":{"content":"done"}}]})").contains("drawn"));
+    CHECK(QTest::qWaitFor([&] { return tools.session.state().ready(); }, 2000));
+    auto& history = tools.session.state().history;
+    CHECK(history.size() == 4 && history[2].attachments.size() == 1 && history.back().text == "done");
+    ChatBox restored(tools, nullptr);
 
     ConfigDialog editor;
     editor.setCurrentModel("Hiyori");

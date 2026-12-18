@@ -359,12 +359,14 @@ void Model::Draw(CubismMatrix44& matrix) {
     GetRenderer<Rendering::CubismRenderer_OpenGLES2>()->DrawModel();
 }
 
-void Model::SetExpression(const csmChar* expressionID) {
+bool Model::SetExpression(const csmChar* expressionID) {
+    if (!_expressions.IsExist(expressionID)) return false;
     ACubismMotion* motion = _expressions[expressionID];
 
     if (motion != nullptr) {
         _expressionManager->StartMotion(motion, false);
     }
+    return motion != nullptr;
 }
 
 void Model::SetRandomExpression() {

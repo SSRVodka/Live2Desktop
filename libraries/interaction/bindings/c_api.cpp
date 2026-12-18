@@ -13,16 +13,33 @@ struct ia_session final : IAgentBackend, SessionServices {
         session.subscribe([this](const Event& e) {
             if (e.kind == Kind::RunCompleted || e.kind == Kind::RunFailed || e.kind == Kind::RunCancelled)
                 current = 0;
-            callbacks.event(callbacks.user, int(e.kind), e.operation, e.payload.data(), e.payload.size());
+            if (e.frame) {
+                const auto& f = *e.frame;
+                ia_frame frame{int(e.kind), f.bytes.data(), f.bytes.size(),
+                               f.sequence,  f.timestampUs,  f.format.c_str()};
+                callbacks.event(callbacks.user, int(e.kind), e.operation, &frame, sizeof(frame));
+            } else
+                callbacks.event(callbacks.user, int(e.kind), e.operation, e.payload.data(), e.payload.size());
         });
     }
     Capabilities capabilities() const override {
         Capabilities c;
-        c.speech = false;
+        c.image = callbacks.capabilities & IA_INPUT_IMAGE;
+        c.audioInput = callbacks.capabilities & IA_INPUT_AUDIO;
+        c.audioOutput = callbacks.capabilities & IA_OUTPUT_AUDIO;
         return c;
     }
     void request(Operation id, const std::vector<Message>& messages) override {
         current = id;
+        for (const auto& f : messages.back().attachments) {
+            ia_frame frame{f.kind == Modality::Image ? IA_IMAGE : IA_AUDIO,
+                           f.bytes.data(),
+                           f.bytes.size(),
+                           f.sequence,
+                           f.timestampUs,
+                           f.format.c_str()};
+            callbacks.input(callbacks.user, id, &frame);
+        }
         const auto& text = messages.back().text;
         callbacks.request(callbacks.user, id, text.data(), text.size());
     }
@@ -62,6 +79,37 @@ ia_status ia_submit(ia_session* s, const char* p, size_t n) {
         if (!s->session.state().ready())
             return IA_BUSY;
         return s->session.submit(std::string(p, n)) ? IA_OK : IA_INVALID;
+    });
+}
+static bool valid(const ia_frame* f) {
+    return f && (f->kind == IA_IMAGE || f->kind == IA_AUDIO) && f->data && f->length &&
+           f->length <= 16 * 1024 * 1024 && f->format;
+}
+static Frame copyFrame(const ia_frame& f) {
+    return {f.kind == IA_IMAGE ? Modality::Image : Modality::Audio,
+            std::string(static_cast<const char*>(f.data), f.length), f.sequence, f.timestamp_us, f.format};
+}
+ia_status ia_submit_frame(ia_session* s, const char* p, size_t n, const ia_frame* f) {
+    if (!valid(f) || (!p && n) || !s || !s->callbacks.input)
+        return IA_INVALID;
+    return protect(s, [&] {
+        if (!s->session.state().ready())
+            return IA_BUSY;
+        return s->session.submit(std::string(p ? p : "", n), {copyFrame(*f)}) ? IA_OK : IA_INVALID;
+    });
+}
+ia_status ia_output(ia_session* s, uint64_t id, const ia_frame* f) {
+    if (!valid(f))
+        return IA_INVALID;
+    return protect(s, [&] {
+        if (!id || s->current != id)
+            return IA_STALE;
+        auto result = s->session.receive(id, copyFrame(*f));
+        if (result == Flow::Full)
+            return IA_BUSY;
+        if (result == Flow::Duplicate)
+            return IA_STALE;
+        return result == Flow::Accepted ? IA_OK : IA_ERROR;
     });
 }
 ia_status ia_delta(ia_session* s, uint64_t id, uint64_t seq, const char* p, size_t n, int committed) {

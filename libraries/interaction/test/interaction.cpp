@@ -1,4 +1,5 @@
 #include "interaction/session.h"
+#include "interaction/remote_agent.h"
 #include <iostream>
 using namespace interaction;
 #define CHECK(x)                                                                                             \
@@ -31,6 +32,7 @@ int main() {
     frame.sequence = 3;
     CHECK(queue.push(frame) == Flow::Gap && queue.drained());
     Host host;
+    host.caps.speech = true;
     Session session(host, host);
     auto pic = Frame{Modality::Image, "picture"};
     CHECK(!session.submit("describe", {pic}) && !host.run);
@@ -69,4 +71,58 @@ int main() {
     CHECK(session.submit("interrupt"));
     session.chunk(host.run, "progress");
     CHECK(terminal == 5 && session.state().ready());
+    Operation request = 0;
+    int cancelled = 0;
+    RemoteAgent agent(
+        "conversation", Capabilities{true, true, false, false, true},
+        [&](const auto& conversation, Operation id, const Message& input) {
+            if (conversation == "conversation" && input.role == "user")
+                request = id;
+        },
+        [&](const auto&, Operation) { ++cancelled; });
+    Session remote(agent, host);
+    int started = 0, done = 0;
+    remote.subscribe([&](const Event& e) {
+        if (e.kind == Kind::ToolStarted)
+            ++started;
+        if (e.kind == Kind::ToolCompleted)
+            ++done;
+    });
+    CHECK(remote.submit("explain and draw"));
+    remote.toolActivity(request, "draw", true);
+    remote.toolActivity(request, "draw", true);
+    remote.chunk(request, "First sentence.", true);
+    CHECK(remote.playing(host.playing));
+    remote.chunk(request, " More while drawing.", true);
+    CHECK(started == 1 && done == 0 && remote.state().activity() == Activity::Speaking);
+    remote.toolActivity(request, "draw", false);
+    remote.receive(request, pic);
+    remote.reply(request, "");
+    CHECK(done == 1 && agent.snapshot().back().attachments.size() == 1 &&
+          remote.state().activity() == Activity::Speaking);
+    CHECK(remote.submit("again"));
+    remote.toolActivity(request, "draw", true);
+    remote.cancel();
+    CHECK(cancelled == 1 && remote.receive(request, pic) == Flow::Closed);
+    CHECK(remote.submit("continue"));
+    remote.chunk(request, "Read this.", true);
+    auto count = host.segments.size();
+    remote.fail(host.playing, "device error");
+    remote.chunk(request, " Still visible.", true);
+    remote.reply(request, "");
+    CHECK(host.segments.size() == count && agent.snapshot().back().text == "Read this. Still visible.");
+    Host input;
+    input.caps.text = false;
+    input.caps.automaticCapture = true;
+    Session capture(input, input);
+    capture.toggleRecording(Input::Dialog);
+    CHECK(capture.state().activity() == Activity::Idle);
+    capture.boundary(1, true);
+    CHECK(capture.state().activity() == Activity::Listening);
+    capture.transcript(1, "only transcribe");
+    CHECK(capture.state().transcript == "only transcribe" && input.run == 0);
+    input.caps.text = true;
+    capture.toggleRecording(Input::Dialog);
+    capture.transcript(2, "/clear");
+    CHECK(input.run && input.snapshot().back().text == "/clear");
 }

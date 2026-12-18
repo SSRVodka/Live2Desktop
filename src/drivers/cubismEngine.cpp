@@ -77,6 +77,10 @@ class CubismEngine final : public AvatarEngine {
         if (model) model->SetDragging(x, y);
     }
 
+    bool expression(const std::string& name) override {
+        return model && model->SetExpression(name.c_str());
+    }
+
     void tap() override {
         const auto actions = capabilities();
         if (actions.expressions && (!actions.tapMotions || rand() % 2))

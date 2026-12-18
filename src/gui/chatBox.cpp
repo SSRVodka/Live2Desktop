@@ -4,6 +4,10 @@
 #include "modules/sessionAdapter.h"
 #include "utils/consts.h"
 #include <QMessageBox>
+#include <QShortcut>
+#include <QFileDialog>
+#include <QLabel>
+#include <QBuffer>
 #include <QPropertyAnimation>
 #include <QSequentialAnimationGroup>
 #include <QScrollBar>
@@ -11,9 +15,24 @@
 #include <QVBoxLayout>
 using namespace interaction;
 
-
 ChatBox::ChatBox(SessionAdapter& adapter, QWidget* parent) : QDialog(parent), adapter(adapter) {
     setupUi(this);
+    connect(new QShortcut(QKeySequence::Open, this), &QShortcut::activated, this, [this] {
+        auto name =
+            QFileDialog::getOpenFileName(this, tr("Attach image"), {}, tr("Images (*.png *.jpg *.jpeg)"));
+        if (name.isEmpty())
+            return;
+        QImage image(name);
+        if (image.isNull())
+            return;
+        if (image.width() > 1536 || image.height() > 1536)
+            image = image.scaled(1536, 1536, Qt::KeepAspectRatio);
+        attachment.clear();
+        QBuffer out(&attachment);
+        out.open(QIODevice::WriteOnly);
+        image.save(&out, "PNG");
+        inputEdit->setPlaceholderText(tr("Image attached. Send or press Ctrl+O to replace."));
+    });
     auto* panel = new QWidget;
     messages = new QVBoxLayout(panel);
     messages->setAlignment(Qt::AlignTop);
@@ -53,7 +72,7 @@ void ChatBox::refresh() {
     inputEdit->setEnabled(state.ready());
     sendBtn->setEnabled(state.ready() || generating);
     sendBtn->setText(generating ? tr("Cancel") : tr("Send"));
-    recordBtn->setEnabled(state.capture==Capture::Idle || (recording && state.microphone == Input::Dialog));
+    recordBtn->setEnabled(state.capture == Capture::Idle || (recording && state.microphone == Input::Dialog));
     recordBtn->setText(recording                                ? tr("Stop")
                        : state.capture == Capture::Transcribing ? tr("Wait")
                                                                 : tr("Record"));
@@ -74,10 +93,22 @@ void ChatBox::refresh() {
             else if (!message.calls.empty())
                 text = tr("Calling tools…");
             append(text, QString::fromStdString(message.role));
+            for (const auto& f : message.attachments) {
+                if (f.kind != Modality::Image)
+                    continue;
+                auto image =
+                    QImage::fromData(reinterpret_cast<const uchar*>(f.bytes.data()), int(f.bytes.size()));
+                if (image.isNull())
+                    continue;
+                auto* label = new QLabel;
+                label->setPixmap(QPixmap::fromImage(
+                    image.scaled(320, 240, Qt::KeepAspectRatio, Qt::SmoothTransformation)));
+                messages->addWidget(label);
+            }
         }
     }
 
-    QString status = QString::fromStdString(state.transcript.empty()?state.error:state.transcript);
+    QString status = QString::fromStdString(state.transcript.empty() ? state.error : state.transcript);
     if (generating && state.generation != Generation::Tools)
         status = state.partial.empty() ? tr("Waiting for reply…") : QString::fromStdString(state.partial);
     if (status.isEmpty()) {
@@ -98,12 +129,20 @@ void ChatBox::on_sendBtn_clicked() {
         adapter.session.cancel();
         return;
     }
-    if (adapter.session.submit(inputEdit->toPlainText().toStdString())) inputEdit->clear();
+    std::vector<Frame> parts;
+    if (!attachment.isEmpty())
+        parts.push_back({Modality::Image, attachment.toStdString(), 0, 0, "image/png"});
+    if (adapter.session.submit(inputEdit->toPlainText().toStdString(), std::move(parts))) {
+        inputEdit->clear();
+        attachment.clear();
+        inputEdit->setPlaceholderText({});
+    }
 }
 
 void ChatBox::on_configBtn_clicked() {
     QMessageBox::information(
-        this, appName, tr("Use /say followed by text to speak it, or /clear to clear the conversation."));
+        this, appName,
+        tr("Use Ctrl+O to attach an image, /say to speak text, or /clear to clear the conversation."));
 }
 
 void ChatBox::on_recordBtn_clicked() { adapter.session.toggleRecording(Input::Dialog); }

@@ -50,31 +50,13 @@ size_t sentenceEnd(const std::string& s, bool phrase) {
     return phrase && space != s.npos ? space + 1 : 0;
 }
 } // namespace
-void IAgentBackend::begin(Message m) {
-    turnStart = history.size();
-    history.push_back(std::move(m));
-}
-void IAgentBackend::complete(Message m) { history.push_back(std::move(m)); }
-bool IAgentBackend::resolve(const std::vector<std::string>& results) {
-    const auto calls = history.back().calls;
-    if (calls.size() != results.size())
-        return false;
-    for (size_t i = 0; i < calls.size(); ++i)
-        history.push_back({"tool", results[i], {}, calls[i].id});
-    return true;
-}
-void IAgentBackend::abandon() { history.resize(turnStart); }
-void IAgentBackend::clear() {
-    history.clear();
-    turnStart = 0;
-}
-
 Activity SessionState::activity() const {
-    if (capture == Capture::Recording || voiceActive)
+    if (capture == Capture::Recording && (!automaticCapture || voiceActive))
         return Activity::Listening;
     if (playback == Playback::Playing)
         return Activity::Speaking;
-    if (!ready() || playback == Playback::Synthesizing)
+    if (capture == Capture::Transcribing || generation != Generation::Idle ||
+        playback == Playback::Synthesizing)
         return Activity::Thinking;
     return Activity::Idle;
 }
@@ -97,10 +79,11 @@ void Session::dispatch(std::function<void()> f) {
     }
     busy = false;
 }
-void Session::notify(Kind kind, Operation id, std::string payload) {
-    Event event{kind, id, ++serial, std::move(payload)};
-    for (const auto& listener : listeners)
-        listener(event);
+void Session::notify(Kind kind, Operation id, std::string payload, const Frame* frame) {
+    Event event{kind, id, ++serial, std::move(payload), run, frame};
+    const size_t count = listeners.size();
+    for (size_t i = 0; i < count; ++i)
+        listeners[i](event);
     services.changed();
 }
 bool Session::submit(std::string text, std::vector<Frame> parts) {
@@ -114,18 +97,25 @@ bool Session::submit(std::string text, std::vector<Frame> parts) {
     dispatch([&] { result = submitNow(std::move(text), std::move(parts)); });
     return result;
 }
-bool Session::submitNow(std::string text, std::vector<Frame> parts) {
+bool Session::submitNow(std::string text, std::vector<Frame> parts, bool commands) {
     text = trim(text);
     if (!data.ready() || (text.empty() && parts.empty()))
         return false;
     data.error.clear();
-    if (parts.empty() && text == "/clear") {
+    data.transcript.clear();
+    speechFailed = false;
+    if (commands && parts.empty() && text == "/clear") {
         stopSpeech();
         backend.clear();
         services.changed();
         return true;
     }
-    if (parts.empty() && (text == "/say" || text.rfind("/say ", 0) == 0)) {
+    if (commands && parts.empty() && (text == "/say" || text.rfind("/say ", 0) == 0)) {
+        if (!backend.capabilities().speech || trim(text.substr(4)).empty()) {
+            data.error = "Speech synthesis and text are required";
+            notify(Kind::Failure, 0, data.error);
+            return false;
+        }
         stopSpeech();
         startSpeech(trim(text.substr(4)));
         finishSpeech();
@@ -150,13 +140,17 @@ void Session::ask() {
     data.generation = Generation::Awaiting;
     generation = ++next;
     spoken = 0;
-    allowed = false;
+    allowed = provisional = false;
     images.clear();
     std::fill_n(expected, 3, 0);
+    std::fill_n(lastTime, 3, 0);
+    activeTools.clear();
+    finishedTools.clear();
     if (data.history.back().role == "user") {
         run = generation;
         notify(Kind::RunStarted, run);
-    }
+    } else
+        services.changed();
     backend.request(generation, backend.snapshot());
 }
 bool Session::accepts(Operation id) const {
@@ -170,7 +164,9 @@ void Session::chunk(Operation id, std::string delta, bool committed) {
         data.generation = Generation::Streaming;
         data.partial += delta;
         notify(Kind::TextDelta, id, delta);
-        allowed = committed;
+        // A tentative prefix must wait for the final non-tool response.
+        provisional |= !committed && !delta.empty();
+        allowed = committed && !provisional;
         if (allowed)
             commit(false);
     });
@@ -187,26 +183,32 @@ Flow Session::receive(Operation id, const Frame& frame, bool committed) {
         fail(id, "Stream sequence gap");
         return Flow::Gap;
     }
-    if (frame.bytes.empty() || frame.bytes.size() > 16 * 1024 * 1024 ||
+    if (frame.timestampUs < lastTime[i] || frame.bytes.empty() || frame.bytes.size() > 16 * 1024 * 1024 ||
         (frame.kind == Modality::Audio && !backend.capabilities().audioOutput)) {
         fail(id, "Invalid frame");
         return Flow::Invalid;
     }
+    if (queuedBytes + frame.bytes.size() > 16 * 1024 * 1024)
+        return Flow::Full;
+    lastTime[i] = frame.timestampUs;
     ++expected[i];
     if (frame.kind == Modality::Text)
         chunk(id, frame.bytes, committed);
-    else
+    else {
+        queuedBytes += frame.bytes.size();
         dispatch([this, id, frame] {
+            queuedBytes -= frame.bytes.size();
             if (!accepts(id))
                 return;
             if (frame.kind == Modality::Image) {
                 images.push_back(frame);
-                notify(Kind::Image, id, frame.bytes);
+                notify(Kind::Image, id, {}, &frame);
             } else {
                 nativeAudio = true;
-                notify(Kind::Audio, id, frame.bytes);
+                notify(Kind::Audio, id, {}, &frame);
             }
         });
+    }
     return Flow::Accepted;
 }
 void Session::commit(bool final, bool phrase) {
@@ -235,6 +237,10 @@ void Session::reply(Operation id, std::string text, std::vector<ToolCall> calls)
     dispatch([this, id, text = std::move(text), calls = std::move(calls)]() mutable {
         if (!accepts(id))
             return;
+        if (!activeTools.empty() || (!calls.empty() && backend.ownsTools())) {
+            fail(id, "Unresolved tool activity");
+            return;
+        }
         data.partial += text;
         auto answer = trim(visible(data.partial, false));
         if (calls.empty()) {
@@ -267,12 +273,25 @@ void Session::reply(Operation id, std::string text, std::vector<ToolCall> calls)
         }
     });
 }
-void Session::toolResults(Operation id, std::vector<std::string> results) {
-    dispatch([this, id, results = std::move(results)] {
+void Session::toolActivity(Operation id, std::string callId, bool started) {
+    dispatch([this, id, callId = std::move(callId), started] {
+        if (!accepts(id) || callId.empty() || finishedTools.count(callId))
+            return;
+        if (started) {
+            if (activeTools.insert(callId).second)
+                notify(Kind::ToolStarted, id, callId);
+        } else if (activeTools.erase(callId)) {
+            finishedTools.insert(callId);
+            notify(Kind::ToolCompleted, id, callId);
+        }
+    });
+}
+void Session::toolResults(Operation id, std::vector<std::string> results, std::vector<Frame> pictures) {
+    dispatch([this, id, results = std::move(results), pictures = std::move(pictures)]() mutable {
         if (generation != id || data.generation != Generation::Tools)
             return;
         const auto calls = data.history.back().calls;
-        if (!backend.resolve(results)) {
+        if (!backend.resolve(results, std::move(pictures))) {
             fail(id, "Missing tool result");
             return;
         }
@@ -322,9 +341,10 @@ void Session::fail(Operation id, std::string error) {
             data.voiceActive = false;
             data.transcript.clear();
             services.stopCapture();
-        } else if (id == speech)
+        } else if (id == speech) {
+            speechFailed = true;
             stopSpeech();
-        else
+        } else
             return;
         data.error = error;
         notify(kind, kind == Kind::RunFailed ? run : id, error);
@@ -336,6 +356,8 @@ void Session::toggleRecording(Input source) {
             interrupt();
             data.error.clear();
             data.capture = Capture::Recording;
+            data.transcript.clear();
+            data.automaticCapture = backend.capabilities().automaticCapture;
             data.microphone = source;
             recording = ++next;
             notify(Kind::CaptureStarted, recording);
@@ -370,14 +392,16 @@ void Session::transcript(Operation id, std::string text) {
             return;
         data.capture = Capture::Idle;
         data.voiceActive = false;
-        data.transcript.clear();
-        notify(Kind::TranscriptFinal, id, text);
-        if (!trim(text).empty())
-            submit(text);
+        const auto final = trim(text);
+        const bool send = backend.capabilities().text && !final.empty();
+        data.transcript = send ? "" : final;
+        notify(Kind::TranscriptFinal, id, final);
+        if (send)
+            submitNow(final, {}, false);
     });
 }
 void Session::startSpeech(std::string text) {
-    if (text.empty() || !backend.capabilities().speech)
+    if (speechFailed || text.empty() || !backend.capabilities().speech)
         return;
     if (!speech) {
         speech = ++next;

@@ -23,4 +23,5 @@ class ChatBox final : public QDialog, public Ui::ChatBox {
     QVBoxLayout* messages;
     MessageBubble* pending = nullptr;
     size_t displayed = 0;
+    QByteArray attachment;
 };
