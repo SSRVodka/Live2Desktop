@@ -1,6 +1,7 @@
 #pragma once
 #include "stream.h"
 #include <functional>
+#include <chrono>
 #include <vector>
 #include <set>
 
@@ -13,6 +14,7 @@ struct Message {
     std::vector<ToolCall> calls;
     std::string toolId;
     std::vector<Frame> attachments;
+    std::chrono::system_clock::time_point timestamp = std::chrono::system_clock::now();
 };
 struct Capabilities {
     bool text = true, image = false, audioInput = false, audioOutput = false;
@@ -80,6 +82,7 @@ class SessionServices {
   public:
     virtual ~SessionServices() = default;
     virtual bool speechEnabled() const { return false; }
+    virtual bool captureEnabled() const { return false; }
     virtual bool automaticCapture() const { return false; }
     virtual void changed() {}
     virtual void record(Operation) {}
@@ -96,6 +99,7 @@ struct SessionState {
     Playback playback = Playback::Idle;
     Input microphone = Input::Dialog;
     std::string partial, error, transcript;
+    std::vector<Frame> images;
     bool voiceActive = false, automaticCapture = false;
     bool ready() const { return capture == Capture::Idle && generation == Generation::Idle; }
     Activity activity() const;
@@ -134,7 +138,6 @@ class Session {
     std::deque<Listener> listeners;
     std::deque<std::function<void()>> pending;
     bool busy = false;
-    std::vector<Frame> images;
     size_t spoken = 0;
     bool nativeAudio = false, allowed = false, provisional = false, speechFailed = false;
     std::set<std::string> activeTools, finishedTools;

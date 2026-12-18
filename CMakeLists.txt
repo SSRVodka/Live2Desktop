@@ -145,6 +145,7 @@ set(MOC_HEADERS
 set(MAIN_SRC
   src/config/settings.cpp
   src/modules/chat/mcpRuntime.cpp
+  src/modules/chat/builtinAgent.cpp
   src/modules/sessionAdapter.cpp
 
 
@@ -250,9 +251,9 @@ install(DIRECTORY "${FRAMEWORK_SHADER_PATH}/" DESTINATION bin/FrameworkShaders C
 install(DIRECTORY "${PROJECT_SHADER_PATH}/" DESTINATION bin/ProjectShaders COMPONENT Desktop)
 install(FILES config/settings.json DESTINATION bin/config COMPONENT Desktop)
 if(UNIX AND BUILD_SHARED_LIBS)
-  set_target_properties(Live2Desktop PROPERTIES INSTALL_RPATH "$ORIGIN/../lib")
+  set_target_properties(Live2Desktop PROPERTIES BUILD_WITH_INSTALL_RPATH ON INSTALL_RPATH "$ORIGIN/../lib")
   foreach(dep IN ITEMS utils modulehotkey mcp interaction)
-    set_target_properties(${dep} PROPERTIES INSTALL_RPATH "$ORIGIN")
+    set_target_properties(${dep} PROPERTIES BUILD_WITH_INSTALL_RPATH ON INSTALL_RPATH "$ORIGIN")
     install(TARGETS ${dep} LIBRARY DESTINATION lib COMPONENT Desktop)
   endforeach()
   install(FILES "$<TARGET_FILE:Live2DCubismCore>" DESTINATION lib COMPONENT Desktop)

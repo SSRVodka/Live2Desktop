@@ -12,6 +12,7 @@ using namespace interaction;
 struct Host : IAgentBackend, SessionServices {
     Capabilities caps;
     bool automatic = false;
+    bool captureEnabled() const override { return true; }
     bool speechEnabled() const override { return true; }
     bool automaticCapture() const override { return automatic; }
     Operation run = 0, playing = 0;

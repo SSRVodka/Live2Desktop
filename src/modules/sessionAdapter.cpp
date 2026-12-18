@@ -1,30 +1,20 @@
 #include "modules/sessionAdapter.h"
-#include "modules/chat/mcpRuntime.h"
-#include "modules/chat/openai_client.h"
+#include "modules/chat/builtinAgent.h"
 #include "modules/audio/audio_handler.h"
-#include <QJsonDocument>
-#include <QJsonObject>
-#include <QtConcurrent/QtConcurrentRun>
 using namespace interaction;
 
-SessionAdapter::SessionAdapter(const ModuleConfig& settings)
-    : session(*this, *this), mcp(std::make_unique<McpRuntime>()) {
-    workers.setMaxThreadCount(1);
-    mcpReady = mcp->start(settings);
-    QJsonArray tools;
-    for (const auto& tool : mcp->tools()) {
-        auto spec = tool.to_json();
-        spec["parameters"] = spec["inputSchema"];
-        spec.erase("inputSchema");
-        const auto function = QJsonDocument::fromJson(QByteArray::fromStdString(spec.dump())).object();
-        tools.append(QJsonObject{{"type", "function"}, {"function", function}});
-    }
-    caps.text = bool(settings.llm);
+SessionAdapter::SessionAdapter(const ModuleConfig& settings, IAgentBackend* external)
+    : builtin(external ? nullptr : std::make_unique<BuiltinAgent>()),
+      backend(external ? *external : static_cast<IAgentBackend&>(*builtin)), session(backend, *this) {
+    if (builtin)
+        builtin->start(session, settings);
     automatic = settings.stt.mode == "realtime" && settings.stt.automatic;
-    caps.image = caps.text && settings.llm.images;
     synthesis = bool(settings.tts);
-    if (settings.llm)
-        chat = std::make_unique<Chat::Client>(session, settings.llm, tools, settings.llm.timeoutMs);
+    recognition = bool(settings.stt);
+#ifndef HAVE_REALTIME
+    if (settings.stt.mode == "realtime")
+        recognition = false;
+#endif
     if (!settings.tts && !settings.stt)
         return;
     audio = new AudioHandler(settings.stt, settings.tts);
@@ -56,71 +46,17 @@ SessionAdapter::SessionAdapter(const ModuleConfig& settings)
 }
 
 SessionAdapter::~SessionAdapter() {
-    cancelRequest();
+    session.cancel();
     if (audio) {
         audio->disconnect(this);
         audioThread.quit();
         audioThread.wait();
     }
-    workers.clear();
-    workers.waitForDone();
 }
 
-void SessionAdapter::request(Operation id, const std::vector<Message>& messages) {
-    chat->request(id, messages);
-}
-
-void SessionAdapter::cancelRequest() {
-    activeBatch = 0;
-    if (chat)
-        chat->cancel();
-}
-
-void SessionAdapter::runTools(Operation id, std::vector<ToolCall> calls) {
-    activeBatch = id;
-    QtConcurrent::run(&workers, [this, id, calls = std::move(calls)] {
-        std::vector<std::string> results;
-        std::vector<Frame> pictures;
-        for (const auto& call : calls) {
-            if (activeBatch != id)
-                return;
-            try {
-                auto result = mcp->call(call.name, call.arguments);
-                auto content = QJsonDocument::fromJson(QByteArray::fromStdString(result));
-                if (content.isArray()) {
-                    QJsonArray parts;
-                    for (auto entry : content.array()) {
-                        auto part = entry.toObject();
-                        if (part["type"] == "image") {
-                            auto bytes = QByteArray::fromBase64(part["data"].toString().toLatin1());
-                            if (!bytes.isEmpty() && bytes.size() <= 16 * 1024 * 1024)
-                                pictures.push_back({Modality::Image, bytes.toStdString(), 0, 0,
-                                                    part["mimeType"].toString().toStdString()});
-                            parts.append(QJsonObject{{"type", "text"}, {"text", "Image returned"}});
-                        } else
-                            parts.append(entry);
-                    }
-                    result = QJsonDocument(parts).toJson(QJsonDocument::Compact).toStdString();
-                }
-                results.push_back(std::move(result));
-            } catch (const std::exception& e) {
-                results.push_back("Tool failed: " + std::string(e.what()));
-            }
-        }
-        QMetaObject::invokeMethod(
-            this,
-            [this, id, results = std::move(results), pictures = std::move(pictures)]() mutable {
-                session.toolResults(id, std::move(results), std::move(pictures));
-            },
-            Qt::QueuedConnection);
-    });
-}
+bool SessionAdapter::toolsReady() const { return !builtin || builtin->toolsReady(); }
 
 void SessionAdapter::record(Operation id) {
-    if (!audio) {
-        session.fail(id, "Configure speech recognition first");
-        return;
-    }
     QMetaObject::invokeMethod(audio, [a = audio, id] { a->record(id); }, Qt::QueuedConnection);
 }
 void SessionAdapter::transcribe(Operation id) {

@@ -143,7 +143,7 @@ void Session::ask() {
     generation = ++next;
     spoken = 0;
     allowed = provisional = false;
-    images.clear();
+    data.images.clear();
     std::fill_n(expected, 3, 0);
     std::fill_n(lastTime, 3, 0);
     activeTools.clear();
@@ -206,7 +206,7 @@ Flow Session::receive(Operation id, const Frame& frame, bool committed) {
         if (frame.kind == Modality::Text) {
             append(id, frame.bytes, committed);
         } else if (frame.kind == Modality::Image) {
-            images.push_back(frame);
+            data.images.push_back(frame);
             notify(Kind::Image, id, {}, &frame);
         } else {
             nativeAudio = true;
@@ -248,7 +248,7 @@ void Session::reply(Operation id, std::string text, std::vector<ToolCall> calls)
         data.partial += text;
         auto answer = trim(visible(data.partial, false));
         if (calls.empty()) {
-            if (answer.empty() && images.empty() && !nativeAudio) {
+            if (answer.empty() && data.images.empty() && !nativeAudio) {
                 fail(id, "Empty response");
                 return;
             }
@@ -261,7 +261,7 @@ void Session::reply(Operation id, std::string text, std::vector<ToolCall> calls)
                     return;
                 }
         }
-        backend.complete({"assistant", std::move(answer), calls, {}, std::move(images)});
+        backend.complete({"assistant", std::move(answer), calls, {}, std::move(data.images)});
         data.partial.clear();
         nativeAudio = false;
         if (!calls.empty()) {
@@ -309,7 +309,7 @@ void Session::interrupt() {
         data.generation = Generation::Idle;
         data.partial.clear();
         nativeAudio = false;
-        images.clear();
+        data.images.clear();
         backend.abandon();
         backend.cancelRequest();
         notify(Kind::RunCancelled, run);
@@ -339,7 +339,7 @@ void Session::fail(Operation id, std::string error) {
             data.generation = Generation::Idle;
             data.partial.clear();
             nativeAudio = false;
-            images.clear();
+            data.images.clear();
             backend.abandon();
             backend.cancelRequest();
             stopSpeech();
@@ -361,6 +361,8 @@ void Session::fail(Operation id, std::string error) {
 void Session::toggleRecording(Input source) {
     dispatch([this, source] {
         if (data.capture == Capture::Idle) {
+            if (!services.captureEnabled())
+                return;
             interrupt();
             data.error.clear();
             data.capture = Capture::Recording;
