@@ -8,6 +8,7 @@
 
 #include <nlohmann/json.hpp>
 #include <algorithm>
+#include <memory>
 
 #include <Id/CubismIdManager.hpp>
 #include <Motion/CubismMotion.hpp>
@@ -58,19 +59,20 @@ bool Model::LoadAssets(const char* dir, const char* fileName, int width, int hei
     if (buffer == nullptr) return false;
 
     const auto data = nlohmann::json::parse(buffer, buffer + size, nullptr, false);
+    ToolFunctions::ReleaseBytes(buffer);
     if (!data.is_object() || !data.contains("FileReferences") || !data["FileReferences"].is_object() ||
         !data["FileReferences"].contains("Moc") || !data["FileReferences"]["Moc"].is_string() ||
         !data["FileReferences"].contains("Textures") || !data["FileReferences"]["Textures"].is_array() ||
         data["FileReferences"]["Textures"].empty() ||
         !std::all_of(data["FileReferences"]["Textures"].begin(), data["FileReferences"]["Textures"].end(),
                      [](const auto& item) { return item.is_string() && item != ""; })) {
-        ToolFunctions::ReleaseBytes(buffer);
         return false;
     }
-    ICubismModelSetting* setting = new CubismModelSettingJson(buffer, size);
-    ToolFunctions::ReleaseBytes(buffer);
-
-    if (!SetupModel(setting)) return false;
+    // Cubism rejects Unicode escapes and expects a comma or newline after numeric tokens.
+    const auto utf8 = data.dump(2) + "\n";
+    auto setting = std::make_unique<CubismModelSettingJson>(
+        reinterpret_cast<const csmByte*>(utf8.data()), static_cast<csmSizeInt>(utf8.size()));
+    if (!setting->IsValid() || !SetupModel(setting.release())) return false;
 
     CreateRenderer(width, height);
     return SetupTextures();

@@ -78,7 +78,12 @@ int main(int argc, char** argv) {
         invalid["FileReferences"]["Textures"] = {"missing.png"};
         CHECK(writeJson(metadata, invalid));
         CHECK(!widget.switchModel("Hiyori"));
-        CHECK(writeJson(metadata, nlohmann::json::parse(bytes.toStdString())));
+        auto valid = nlohmann::json::parse(bytes.toStdString());
+        valid["label"] = "猫";
+        const auto escaped = valid.dump(-1, ' ', true);
+        CHECK(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        CHECK(file.write(escaped.data(), escaped.size()) == qint64(escaped.size()));
+        file.close();
         CHECK(!widget.switchModel("Hiyori", [] { return false; }));
         CHECK(rendered(widget));
         QTest::mouseClick(&widget, Qt::LeftButton);
@@ -103,6 +108,7 @@ int main(int argc, char** argv) {
     editor.motionRmBtn->click();
     const auto edited = readJson(metadata);
     CHECK(edited.at("FileReferences").at("Motions").at("Idle").empty());
+    CHECK(edited.at("label") == "猫");
     CHECK(edited.at("FileReferences").at("Moc") == "Hiyori.moc3");
     fs::current_path(original);
 }
