@@ -83,6 +83,8 @@ Each conversation uses one backend. These profiles illustrate possible backend f
 
 Consider [LangGraph persistence](https://docs.langchain.com/oss/python/langgraph/persistence) behind this interface if conversations need durable checkpoints or resumption after a crash. The desktop stays independent of the backend's memory format.
 
+The [proposed backend contract](agent-backends.md) describes how a framework adapter or the standalone built-in agent can own a complete run. It includes the tool event contract and the boundaries between stored history, provider context and the chat view.
+
 ## Concurrent output
 
 The controller orders state changes within a session. Backends that explicitly commit text can overlap generation, tool execution and playback. The desktop chat adapter waits for a final answer when tools are enabled. In the [eclipse example](architecture.md#background-and-purpose), the session can observe all three activities in one turn.
