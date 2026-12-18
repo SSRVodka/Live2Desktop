@@ -18,8 +18,10 @@ cmake --build build --config Release --target Live2Desktop --parallel 4
 ```
 
 1. 在 `build/bin` 中启动 `Live2Desktop`。使用 Visual Studio 时，程序位于 `build/bin/Release`。桌面角色可以离线运行。在托盘菜单选择 **Switch** 切换角色，或选择 **Geometry Edit** 调整窗口大小和位置。角色较多时，可通过 **Switch → All characters…** 滚动浏览完整列表。
-2. 打开 **Service settings**，复制[配置示例](docs/dev/configuration.md#settings-schema)，填入服务地址和模型名称，删除不需要的服务。需要密钥时，在 `credential_env` 中填写存放密钥的环境变量名。保存并重启。
+2. 打开 **Service settings**，将所需服务的 `enabled` 设为 `true`。可分别启用 `chat`（聊天）、`stt`（语音转写）和 `tts`（语音合成）。按需修改服务地址、模型名称和音色。需要密钥时，在 `credential_env` 中填写存放密钥的环境变量名。保存并重启。
 3. 打开 **Chat**，输入消息，或点击 **Record** 录音，再点击 **Stop** 发送。启用图片输入后，按 `Ctrl+O` 添加图片。输入 `/say 你好` 试听语音，输入 `/clear` 清空对话。
+
+如果设置中只有 `schema_version`，点击 **Load template** 加载模板。将 `logging.event_level` 设为 `debug`，可在控制台查看流式事件。
 
 按 Enter 发送消息，按 Shift+Enter 换行。通过 **Chat options → Appearance** 切换深色或浅色主题。要自定义主题，先导出主题，修改 JSON 文件中的名称和颜色，再导入。参阅[主题配置](docs/dev/configuration.md#appearance)。
 

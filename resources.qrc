@@ -1,5 +1,6 @@
 <RCC>
 <qresource>
 	<file alias="Live2Desktop.ico">misc/icons/Live2Desktop.ico</file>
+	<file>config/settings.json</file>
 </qresource>
 </RCC>

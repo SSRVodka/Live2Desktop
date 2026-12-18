@@ -1,4 +1,5 @@
 #pragma once
+#include "interaction/logging.h"
 #include <map>
 #include <string>
 #include <vector>
@@ -23,6 +24,7 @@ struct ServerConfig {
     std::vector<std::string> exclude_tools;
 };
 struct ModuleConfig {
+    interaction::EventLevel eventLevel = interaction::EventLevel::Info;
     LLMConfig llm;
     SpeechConfig stt, tts;
     bool enableMcp = false;

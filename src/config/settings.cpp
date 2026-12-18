@@ -6,9 +6,23 @@
 #include <QFile>
 #include <QSaveFile>
 #include <QPlainTextEdit>
+#include <QPushButton>
+#include <QFontDatabase>
 #include <QVBoxLayout>
 #include <QLabel>
 #include <QMessageBox>
+
+static QString starterSettings() {
+    static const QString text = [] {
+        Q_INIT_RESOURCE(resources);
+        QFile file(":/config/settings.json");
+        if (!file.open(QIODevice::ReadOnly))
+            throw std::runtime_error("Cannot read the settings template");
+        return QString::fromUtf8(file.readAll());
+    }();
+    return text;
+}
+
 namespace settings {
 QString path() {
     return QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation) + "/settings.json";
@@ -16,7 +30,7 @@ QString path() {
 QString read() {
     QFile f(path());
     if (!f.exists())
-        return "{\"schema_version\": 1}\n";
+        return starterSettings();
     if (!f.open(QIODevice::ReadOnly))
         throw std::runtime_error("Cannot read settings.json");
     return QString::fromUtf8(f.readAll());
@@ -46,9 +60,20 @@ void edit(QWidget* owner) {
     dialog.setWindowTitle("Service settings");
     dialog.resize(640, 480);
     QVBoxLayout layout(&dialog);
-    layout.addWidget(new QLabel("Changes apply on restart.\n" + path()));
+    auto* help = new QLabel(
+        "Set enabled to true for chat, stt (microphone) or tts (voice). Enter each endpoint, model "
+        "and voice. If a key is required, put its environment variable name in credential_env.\n"
+        "Choose off, error, warn, info or debug for event_level. Save and restart to apply.");
+    help->setWordWrap(true);
+    layout.addWidget(help);
+    auto* location = new QLabel(path());
+    location->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    layout.addWidget(location);
     QPlainTextEdit editor;
+    editor.setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    QString starter;
     try {
+        starter = starterSettings();
         editor.setPlainText(read());
     } catch (const std::exception& e) {
         QMessageBox::warning(owner, "Settings", e.what());
@@ -56,6 +81,13 @@ void edit(QWidget* owner) {
     }
     layout.addWidget(&editor);
     QDialogButtonBox buttons(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
+    auto* loadTemplate = buttons.addButton("Load template", QDialogButtonBox::ActionRole);
+    loadTemplate->setToolTip("Replace the editor contents. Use Undo to restore your edits.");
+    QObject::connect(loadTemplate, &QPushButton::clicked, &dialog, [&] {
+        editor.selectAll();
+        editor.insertPlainText(starter);
+        editor.moveCursor(QTextCursor::Start);
+    });
     layout.addWidget(&buttons);
     QObject::connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     QObject::connect(&buttons, &QDialogButtonBox::accepted, &dialog, [&] {

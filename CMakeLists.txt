@@ -171,9 +171,8 @@ set(MAIN_HEADERS
 
 )
 
-set_target_properties(desktop PROPERTIES AUTOMOC ON AUTOUIC ON
+set_target_properties(desktop PROPERTIES AUTOMOC ON AUTOUIC ON AUTORCC ON
     AUTOUIC_SEARCH_PATHS "${PROJECT_SOURCE_DIR}/ui")
-set_property(TARGET ${APP_NAME} PROPERTY AUTORCC ON)
 target_include_directories(desktop PUBLIC ${PROJECT_SOURCE_DIR}/src)
 if(CMAKE_CONFIGURATION_TYPES)
   target_include_directories(desktop PUBLIC "${CMAKE_CURRENT_BINARY_DIR}/desktop_autogen/include_$<CONFIG>")
@@ -181,10 +180,10 @@ else()
   target_include_directories(desktop PUBLIC "${CMAKE_CURRENT_BINARY_DIR}/desktop_autogen/include")
 endif()
 
-target_sources(${APP_NAME} PRIVATE ${QCC_QRC})
 target_sources(desktop
   PRIVATE
     ${MAIN_SRC}
+    ${QCC_QRC}
     ${FORM_SRC}
     ${MOC_HEADERS}
     ${MAIN_HEADERS}
@@ -234,7 +233,7 @@ endif()
 
 add_library(settings STATIC src/config/module_config.cpp src/drivers/resourceLoader.cpp)
 target_include_directories(settings PUBLIC src ${THIRD_PARTY_PATH})
-target_link_libraries(settings PUBLIC Qt5::Core)
+target_link_libraries(settings PUBLIC Qt5::Core interaction)
 target_link_libraries(desktop PUBLIC settings Framework)
 
 if(BUILD_TESTING)

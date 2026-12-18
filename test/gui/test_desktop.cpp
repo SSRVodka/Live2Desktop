@@ -6,6 +6,10 @@
 #include "config/jsonFile.h"
 #include "config/settings.h"
 #include <QApplication>
+#include <QDialogButtonBox>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QTimer>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <iostream>
@@ -71,7 +75,42 @@ int main(int argc, char** argv) {
     CHECK(settings::path().startsWith(temp.path() + "/"));
     QString warning;
     auto initial = settings::load(warning);
-    CHECK(!initial.tts && warning.isEmpty() && !QFile::exists(settings::path()));
+    CHECK(!initial.llm && !initial.stt && !initial.tts && !initial.enableMcp && warning.isEmpty());
+    CHECK(initial.eventLevel == interaction::EventLevel::Info && !QFile::exists(settings::path()));
+    const auto starter = settings::read();
+    auto defaults = nlohmann::json::parse(starter.toStdString());
+    auto& local = defaults.at("agents").at("local");
+    auto& speech = defaults.at("speech");
+    CHECK(!local.at("chat").at("enabled") && !local.at("mcp").at("enabled"));
+    CHECK(!speech.at("stt").at("enabled") && !speech.at("tts").at("enabled"));
+    local["chat"]["enabled"] = true;
+    auto textOnly = ModuleConfig::parse(defaults.dump());
+    CHECK(textOnly.llm && !textOnly.stt && !textOnly.tts && !textOnly.enableMcp);
+    local["chat"]["enabled"] = false;
+    local["chat"]["credential_env"] = "L2D_DISABLED";
+    speech["stt"]["enabled"] = true;
+    speech["tts"]["enabled"] = true;
+    auto voiceOnly = ModuleConfig::parse(defaults.dump());
+    CHECK(!voiceOnly.llm && voiceOnly.stt && voiceOnly.tts && voiceOnly.resolveCredentials().empty());
+
+    const QString minimal = R"({"schema_version":1})";
+    settings::save(minimal);
+    bool loaded = false, undone = false;
+    QTimer::singleShot(0, [&] {
+        auto* dialog = qobject_cast<QDialog*>(app.activeModalWidget());
+        auto* editor = dialog->findChild<QPlainTextEdit*>();
+        auto* buttons = dialog->findChild<QDialogButtonBox*>();
+        for (auto* button : buttons->buttons())
+            if (buttons->buttonRole(button) == QDialogButtonBox::ActionRole)
+                button->click();
+        loaded = editor->toPlainText() == starter && editor->document()->isModified();
+        editor->undo();
+        undone = editor->toPlainText() == minimal;
+        editor->redo();
+        dialog->reject();
+    });
+    settings::edit(nullptr);
+    CHECK(loaded && undone && settings::read() == minimal);
     QString voice =
         R"({"schema_version":1,"speech":{"tts":{"endpoint":"http://localhost/speech","model":"voice","voice":"v"}}})";
     settings::save(voice);

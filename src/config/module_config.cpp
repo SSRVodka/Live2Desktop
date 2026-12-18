@@ -14,8 +14,11 @@ std::string required(const Json& j, const char* field) {
           field);
     return j.at(field);
 }
-void parseEndpoint(const Json& j, Endpoint& service, bool live = false) {
+bool enabled(const Json& j) {
     check(!j.contains("api_key"), "credential_env (use an environment variable)");
+    return j.value("enabled", true);
+}
+void parseEndpoint(const Json& j, Endpoint& service, bool live = false) {
     service.endpoint = required(j, "endpoint");
     service.model = required(j, "model");
     service.credentialEnv = j.value("credential_env", "");
@@ -43,19 +46,31 @@ ModuleConfig ModuleConfig::parse(const std::string& text) {
         auto root = Json::parse(text);
         check(root.at("schema_version").is_number_integer() && root.at("schema_version") == 1,
               "schema_version");
+        if (root.contains("logging")) {
+            using interaction::EventLevel;
+            path = "logging.event_level";
+            static const std::map<std::string, EventLevel> levels = {
+                {"off", EventLevel::Off}, {"error", EventLevel::Error}, {"warn", EventLevel::Warn},
+                {"info", EventLevel::Info}, {"debug", EventLevel::Debug}};
+            const auto level = levels.find(root.at("logging").value("event_level", "info"));
+            check(level != levels.end(), "level (use off, error, warn, info or debug)");
+            out.eventLevel = level->second;
+        }
         if (root.contains("active_agent")) {
             path = "active_agent";
             const auto& profile = root.at("agents").at(required(root, "active_agent"));
             check(required(profile, "backend") == "builtin", "backend");
             path += ".chat";
             auto& j = profile.at("chat");
-            parseEndpoint(j, out.llm);
-            out.llm.system_prompt = j.value("system_prompt", "");
-            out.llm.stream = j.value("stream", true);
-            out.llm.images = j.value("images", false);
-            out.llm.enable_thinking = j.value("enable_thinking", false);
+            if (enabled(j)) {
+                parseEndpoint(j, out.llm);
+                out.llm.system_prompt = j.value("system_prompt", "");
+                out.llm.stream = j.value("stream", true);
+                out.llm.images = j.value("images", false);
+                out.llm.enable_thinking = j.value("enable_thinking", false);
+            }
             path = "active_agent.mcp";
-            if (profile.contains("mcp")) {
+            if (out.llm && profile.contains("mcp")) {
                 const auto& m = profile.at("mcp");
                 out.enableMcp = m.value("enabled", false);
                 if (out.enableMcp) {
@@ -80,8 +95,8 @@ ModuleConfig ModuleConfig::parse(const std::string& text) {
         if (root.contains("speech")) {
             const auto& speech = root.at("speech");
             check(speech.is_object(), "speech");
-            if (speech.contains("stt")) {
-                path = "speech.stt";
+            path = "speech.stt";
+            if (speech.contains("stt") && enabled(speech.at("stt"))) {
                 auto& stt = out.stt;
                 auto& j = speech.at("stt");
                 stt.mode = j.value("mode", "recording");
@@ -92,8 +107,8 @@ ModuleConfig ModuleConfig::parse(const std::string& text) {
                 check(live || !stt.automatic, "server_vad");
                 parseEndpoint(j, stt, live);
             }
-            if (speech.contains("tts")) {
-                path = "speech.tts";
+            path = "speech.tts";
+            if (speech.contains("tts") && enabled(speech.at("tts"))) {
                 auto& j = speech.at("tts");
                 auto& tts = out.tts;
                 tts.mode = j.value("mode", "wav");

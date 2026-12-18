@@ -18,8 +18,10 @@ cmake --build build --config Release --target Live2Desktop --parallel 4
 ```
 
 1. Launch `Live2Desktop` in `build/bin` (`build/bin/Release` with Visual Studio). The avatar works offline. Use the tray menu to **Switch** characters or choose **Geometry Edit** to move and resize the window. For long lists, open **Switch → All characters…** to scroll through the full catalog.
-2. Open **Service settings**. Copy the [settings example](docs/dev/configuration.md#settings-schema), enter your service URLs and model names, and remove unused services. Use `credential_env` to name an environment variable containing your key. Save and restart.
+2. Open **Service settings**. Set `enabled` to `true` for `chat`, `stt` (microphone) or `tts` (voice). Replace the sample endpoints, model names and voice with yours. For authentication, set `credential_env` to the name of an environment variable holding your key. Save and restart.
 3. Open **Chat**. Type a message or click **Record** and then **Stop**. With image input enabled, press `Ctrl+O` to attach a picture. Use `/say Hello` to try voice output or `/clear` to clear the conversation.
+
+If your settings only show `schema_version`, choose **Load template**. Set `logging.event_level` to `debug` to trace streaming events in the console.
 
 Press Enter to send or Shift+Enter for a new line. Open **Chat options → Appearance** to switch between Dark and Light. To create a custom theme, export one, change its name and colors in the JSON file, then import it. [Theme fields](docs/dev/configuration.md#appearance)
 

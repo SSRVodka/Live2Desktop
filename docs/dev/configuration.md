@@ -15,49 +15,17 @@ The library accepts C++ values or their C ABI equivalents. It never locates desk
 
 ## Settings schema
 
-Open **Service settings** in the tray menu. The editor shows the full path to the per-user `settings.json` under `QStandardPaths::AppConfigLocation`. Save and restart to apply changes. The loader and editor support only the current schema. The example below uses loopback endpoints.
+Open **Service settings** in the tray menu. On first launch the editor shows the [starter configuration](../../config/settings.json) embedded in the desktop. It includes loopback endpoints and example model names. All services start disabled. **Load template** replaces the text in the editor and supports Undo. Save writes the per-user `settings.json` at the displayed path under `QStandardPaths::AppConfigLocation`. Restart to apply changes.
 
-```json
-{
-  "schema_version": 1,
-  "active_agent": "local",
-  "agents": {
-    "local": {
-      "backend": "builtin",
-      "chat": {
-        "endpoint": "http://127.0.0.1:8888/v1/chat/completions",
-        "model": "chat-model",
-        "stream": true,
-        "credential_env": "LLM_API_KEY"
-      },
-      "mcp": { "enabled": false, "servers": {} }
-    }
-  },
-  "speech": {
-    "stt": {
-      "endpoint": "http://127.0.0.1:8081/v1/audio/transcriptions",
-      "model": "recognizer",
-      "mode": "recording",
-      "timeout_ms": 30000
-    },
-    "tts": {
-      "endpoint": "http://127.0.0.1:8082/v1/audio/speech",
-      "model": "synthesizer",
-      "voice": "default",
-      "mode": "wav",
-      "timeout_ms": 30000
-    }
-  }
-}
-```
+Set `enabled` to `true` in the desired sections under `agents.local.chat`, `speech.stt` and `speech.tts`. Change the endpoint, model and synthesis voice to match your provider. The parser skips disabled services and their credential lookups. An omitted service is inactive. A supplied chat or speech section without an `enabled` field is active.
 
 - **Agent selection.** Omit `active_agent` to use the avatar or speech services alone. The desktop supports `backend: "builtin"`. It reads the active profile and preserves inactive profiles in the editor. Other hosts provide their own backends in code.
-- **Chat.** Set `chat.images` to `true` to accept image attachments. The `stream` flag defaults to `true`. Optional `system_prompt` supplies initial instructions. Use the complete endpoint including the request path. Remove `credential_env` for services without authentication.
-- **Tools.** Enabling `mcp.enabled` starts a listener on `127.0.0.1:8889` by default. Each entry in `mcp.servers` has a `command` and optional `args`, `env`, `enabled` and `exclude_tools`. Only configure trusted commands. Keep secrets out of arguments and settings.
+- **Chat.** Set `chat.images` to `true` to accept image attachments. The `stream` flag defaults to `true`. Optional `system_prompt` supplies initial instructions. Use the complete endpoint including the request path. Leave `credential_env` empty for services without authentication.
+- **Tools.** With chat enabled, setting `mcp.enabled` to `true` starts a listener on `127.0.0.1:8889` by default. Each entry in `mcp.servers` has a `command` and optional `args`, `env`, `enabled` and `exclude_tools`. Only configure trusted commands. Keep secrets out of arguments and settings.
 - **Transcription.** Use `recording` for multipart WAV and JSON, `sse` for a streamed transcript of the same recording, or `realtime` with a WebSocket endpoint and Qt 5 WebSockets. Optional `language` specifies the language. Set `server_vad` to `true` only in live mode for automatic utterance boundaries.
 - **Synthesis.** Choose `wav` for a WAV response, `stream_wav` for a service that sends WAV incrementally or `pcm` for raw 24 kHz mono signed 16-bit samples. The decoder accepts incremental bytes in both WAV modes. See [speech](speech.md#optional-capabilities).
 - **Routing.** Omit either speech service to disable that direction. The built-in agent uses text and optional images. Hosts with native audio backends can exchange audio frames directly. Keep typed input available after voice failures.
-- **Defaults.** A fresh installation can show the avatar and edit settings with just `{"schema_version": 1}`. No microphone, network connection, listener or tool process starts from parsing settings. Keep service examples separate from the installed defaults.
+- **Event logging.** Set `logging.event_level` to `off`, `error`, `warn`, `info` (desktop default) or `debug`. The desktop writes [interaction events](interaction.md#event-logging) to standard output. This setting applies only to session events.
 
 ## Load, edit and apply
 

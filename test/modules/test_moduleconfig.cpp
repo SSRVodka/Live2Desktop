@@ -34,6 +34,10 @@ int main() {
     j["schema_version"] = 2;
     CHECK(rejected());
     j["schema_version"] = 1;
+    j["logging"]["event_level"] = "everything";
+    CHECK(rejected());
+    j["logging"]["event_level"] = "debug";
+    CHECK(ModuleConfig::parse(j.dump()).eventLevel == interaction::EventLevel::Debug);
     j["active_agent"] = "a";
     CHECK(rejected());
     auto& a = j["agents"]["a"];
@@ -50,6 +54,9 @@ int main() {
     CHECK(active.resolveCredentials().empty() && active.llm.api_key == "private-test-key" && !active.tts);
     j.erase("active_agent");
     j["speech"]["stt"] = {{"model", "test"}, {"endpoint", "http://example.org/input"}};
+    j["speech"]["stt"]["enabled"] = false;
+    CHECK(!ModuleConfig::parse(j.dump()).stt);
+    j["speech"]["stt"]["enabled"] = true;
     CHECK(rejected());
     j["speech"]["stt"]["endpoint"] = "http://127.0.0.1:8081/input";
     CHECK(ModuleConfig::parse(j.dump()).stt && active.llm && !active.stt);

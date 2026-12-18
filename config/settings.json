@@ -1,1 +1,50 @@
-{"schema_version": 1}
+{
+  "schema_version": 1,
+  "logging": {
+    "event_level": "info"
+  },
+  "active_agent": "local",
+  "agents": {
+    "local": {
+      "backend": "builtin",
+      "chat": {
+        "enabled": false,
+        "endpoint": "http://127.0.0.1:8888/v1/chat/completions",
+        "model": "chat-model",
+        "credential_env": "",
+        "system_prompt": "",
+        "stream": true,
+        "images": false,
+        "enable_thinking": false,
+        "timeout_ms": 30000
+      },
+      "mcp": {
+        "enabled": false,
+        "listen_addr": "127.0.0.1",
+        "port": 8889,
+        "servers": {}
+      }
+    }
+  },
+  "speech": {
+    "stt": {
+      "enabled": false,
+      "endpoint": "http://127.0.0.1:8081/v1/audio/transcriptions",
+      "model": "recognizer",
+      "credential_env": "",
+      "mode": "recording",
+      "language": "",
+      "server_vad": false,
+      "timeout_ms": 30000
+    },
+    "tts": {
+      "enabled": false,
+      "endpoint": "http://127.0.0.1:8082/v1/audio/speech",
+      "model": "synthesizer",
+      "credential_env": "",
+      "voice": "default",
+      "mode": "wav",
+      "timeout_ms": 30000
+    }
+  }
+}
