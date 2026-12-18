@@ -135,8 +135,6 @@ ChatBox::ChatBox(SessionAdapter& owner, QWidget* parent) : QDialog(parent), adap
     }
     menu->addAction(tr("Service settings"), this, [this] { settings::edit(this); });
     themes.addMenu(menu);
-    menu->addSeparator();
-    clear = menu->addAction(tr("Clear conversation"), this, [this] { adapter.session().submit("/clear"); });
     menuButton->setMenu(menu);
     menuButton->setPopupMode(QToolButton::InstantPopup);
     header->addWidget(menuButton);
@@ -355,7 +353,6 @@ void ChatBox::refresh() {
     emptyTitle->setText(adapter.acceptsText() ? tr("Start a conversation") : tr("Chat is offline"));
     emptyText->setText(adapter.acceptsText() ? tr("Write a message below to get started.")
                                              : tr("Add a chat service and restart to begin a conversation."));
-    clear->setEnabled(state.ready() && started);
     bool recording = state.capture == Capture::Recording;
     recordBtn->setEnabled(adapter.captureEnabled() && (state.capture == Capture::Idle ||
                                                        (recording && state.microphone == Input::Dialog)));

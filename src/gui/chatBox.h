@@ -7,7 +7,6 @@
 class SessionAdapter;
 class Transcript;
 class QLabel;
-class QAction;
 class ChatBox final : public QDialog {
     Q_OBJECT
   public:
@@ -37,7 +36,6 @@ class ChatBox final : public QDialog {
     QLabel *title, *status, *notice, *thumbnail, *emptyTitle, *emptyText, *emblem;
     QWidget *empty, *attachmentBar;
     QToolButton *conversationsButton, *menuButton, *attachButton, *removeButton;
-    QAction* clear;
     struct Draft {
         QString text;
         QByteArray image;
