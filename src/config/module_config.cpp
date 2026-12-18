@@ -33,6 +33,7 @@ bool ModuleConfig::load(const std::string& file) {
             next.host = mcp.value("listen_addr", next.host);
             next.port = mcp.value("server_port", next.port);
         }
+        if (next.enableMcp && (next.host.empty() || next.port < 1 || next.port > 65535)) return false;
         if (next.enableMcp && root.contains("mcpServers")) {
             if (!root.at("mcpServers").is_object()) return false;
             for (const auto& [name, item] : root.at("mcpServers").items()) {

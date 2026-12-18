@@ -16,7 +16,7 @@ void strip(std::string& text, const std::string& open, const std::string& close)
         text.erase(pos, end == std::string::npos ? end : end + close.size() - pos);
     }
 }
-}
+} // namespace
 
 bool Session::submit(std::string text) {
     text = trim(std::move(text));
@@ -44,8 +44,8 @@ void Session::ask() {
 }
 
 bool Session::accepts(Operation id) const {
-    return generation == id && (data.generation == Generation::Awaiting ||
-                                data.generation == Generation::Streaming);
+    return generation == id &&
+           (data.generation == Generation::Awaiting || data.generation == Generation::Streaming);
 }
 
 void Session::chunk(Operation id, std::string delta) {
@@ -107,9 +107,12 @@ void Session::fail(Operation id, std::string error) {
         cancel();
         return;
     }
-    if (id == recording && data.capture != Capture::Idle) data.capture = Capture::Idle;
-    else if (id == speech && data.playback != Playback::Idle) stopSpeech();
-    else return;
+    if (id == recording && data.capture != Capture::Idle)
+        data.capture = Capture::Idle;
+    else if (id == speech && data.playback != Playback::Idle)
+        stopSpeech();
+    else
+        return;
     data.error = std::move(error);
     services.changed();
 }
@@ -152,14 +155,16 @@ void Session::stopSpeech() {
     services.stopSpeech();
 }
 
-void Session::playing(Operation id) {
-    if (id != speech || data.playback != Playback::Synthesizing) return;
+bool Session::playing(Operation id) {
+    if (id != speech || data.playback != Playback::Synthesizing) return false;
     data.playback = Playback::Playing;
     services.changed();
+    return true;
 }
 
-void Session::stopped(Operation id) {
-    if (id != speech || data.playback == Playback::Idle) return;
+bool Session::stopped(Operation id) {
+    if (id != speech || data.playback == Playback::Idle) return false;
     data.playback = Playback::Idle;
     services.changed();
+    return true;
 }

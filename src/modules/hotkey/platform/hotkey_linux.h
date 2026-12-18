@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <QtCore/QObject>
 #include <QtCore/QThread>
 
@@ -21,6 +22,6 @@ private:
     unsigned int xmask;
 
     Display *display;
-    bool stop;
+    std::atomic_bool stop;
 };
 

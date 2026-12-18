@@ -1,99 +1,66 @@
-
-#include <QtCore/QJsonDocument>
-#include <QtCore/QJsonObject>
-#include <QtNetwork/QNetworkRequest>
-
-#include "modules/audio/audio_handler.h"
 #include "modules/tts/client.h"
+#include <QNetworkReply>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QFile>
+#include <utility>
 
-#include "utils/consts.h"
-#include "utils/logger.h"
-
-using namespace TTS;
-
-#define CLIENT_TYPE "TTS Client "
-
-Client::Client(QObject *parent): QObject(parent) {}
-
-Client::~Client() {
-    cleanup();
-}
-
-void Client::generateSpeech(const tts_params_t &params, const QString& input, const QString& filePath) {
-    cleanup();
-
-    m_outputFile.reset(new QFile(filePath));
-    if (!m_outputFile->open(QIODevice::WriteOnly)) {
-        QString errmsg = QString("file open error: %1").arg(m_outputFile->errorString());
-        std::string conv = CLIENT_TYPE + errmsg.toStdString();
-        stdLogger.Exception(conv.c_str());
-        emit finished(false, errmsg);
-        return;
-    }
-
-    QNetworkRequest request(QString::fromStdString(params.server_url));
+namespace TTS {
+void Client::generateSpeech(quint64 id, const tts_params_t& params, const QString& input,
+                            const QString& path) {
+    cancel();
+    QNetworkRequest request(QUrl(QString::fromStdString(params.server_url)));
     request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
-    if (!params.api_key.empty()) {
-        QString token = QString("Bearer %1").arg(params.api_key.c_str());
-        request.setRawHeader("Authorization", token.toUtf8());
-    }
-
-    QJsonObject json;
-    json["model"] = params.model.c_str();
-    json["voice"] = params.voice.c_str();
-    json["input"] = input;
-    json["response_format"] = MODEL_CAP_CONTAINER_FORMAT;
-
-    m_currentReply = m_manager.post(request, QJsonDocument(json).toJson());
-
-    QObject::connect(m_currentReply, &QNetworkReply::readyRead, [this]() {
-        stdLogger.Debug(CLIENT_TYPE "stream read from TTS server");
-        m_outputFile->write(m_currentReply->readAll());
-    });
-
-    QObject::connect(m_currentReply, &QNetworkReply::finished, [this]() {
-        if (m_currentReply->error() == QNetworkReply::NoError) {
-            m_outputFile->close();
-            std::string msg = CLIENT_TYPE "save data to " + m_outputFile->fileName().toStdString();
-            // convert to normalized file
-            std::string tmpFn = m_outputFile.get()->fileName().toStdString();
-            std::string covFn = tmpFn + ".converted.wav";
-            AudioHandler::audio2modelwav(tmpFn, covFn);
-            QFile::remove(QString::fromStdString(tmpFn));
-            if (QFile::rename(QString::fromStdString(covFn), QString::fromStdString(tmpFn))) {
-                stdLogger.Info(msg);
-                emit finished(true, "OK");
-            } else {
-                msg = "failed to convert file '" + covFn + "' to '" + tmpFn + "'";
-                stdLogger.Exception(msg);
-                handleError(QString::fromStdString(msg));
-            }
-        } else {
-            handleError(m_currentReply->errorString());
+    request.setTransferTimeout(120000);
+    if (!params.api_key.empty())
+        request.setRawHeader("Authorization", "Bearer " + QByteArray::fromStdString(params.api_key));
+    QJsonObject body{{"model", QString::fromStdString(params.model)},
+                     {"voice", QString::fromStdString(params.voice)},
+                     {"input", input},
+                     {"response_format", MODEL_CAP_CONTAINER_FORMAT}};
+    pending = manager.post(request, QJsonDocument(body).toJson());
+    connect(pending, &QNetworkReply::finished, this, [this, id, path] {
+        auto* reply = std::exchange(pending, nullptr);
+        reply->deleteLater();
+        if (reply->error() != QNetworkReply::NoError) {
+            emit finished(id, false, reply->errorString());
+            return;
         }
-        cleanup();
+        conversion = new QProcess(this);
+        auto complete = [this, id, path](bool success) {
+            auto* process = std::exchange(conversion, nullptr);
+            process->disconnect(this);
+            process->deleteLater();
+            if (!success) QFile::remove(path);
+            emit finished(id, success, success ? path : tr("Speech conversion failed"));
+        };
+        connect(conversion, &QProcess::errorOccurred, this, [complete](QProcess::ProcessError error) {
+            if (error == QProcess::FailedToStart) complete(false);
+        });
+        connect(conversion, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
+                [complete](int code, QProcess::ExitStatus status) {
+                    complete(!code && status == QProcess::NormalExit);
+                });
+        conversion->start("ffmpeg", {"-loglevel", "error", "-y", "-i", "pipe:0", "-ar",
+                                     QString::number(MODEL_CAP_SAMPLE_RATE), "-ac", "1", "-c:a",
+                                     MODEL_CAP_CODEC, path});
+        conversion->write(reply->readAll());
+        conversion->closeWriteChannel();
     });
 }
 
-void Client::cleanup()
-{
-    if (m_currentReply) {
-        m_currentReply->deleteLater();
-        m_currentReply = nullptr;
+void Client::cancel() {
+    if (auto* reply = std::exchange(pending, nullptr)) {
+        reply->disconnect(this);
+        reply->abort();
+        reply->deleteLater();
     }
-    if (m_outputFile && m_outputFile->isOpen()) {
-        m_outputFile->close();
+    if (auto* process = std::exchange(conversion, nullptr)) {
+        process->disconnect(this);
+        process->kill();
+        process->waitForFinished();
+        QFile::remove(process->arguments().last());
+        process->deleteLater();
     }
 }
-
-void Client::handleError(const QString& error)
-{
-    if (m_outputFile) {
-        m_outputFile->remove();  // 删除不完整的文件
-        stdLogger.Warning("cleaning broken files");
-    }
-    QString msg = QString("Request failed: %1").arg(error);
-    std::string conv = CLIENT_TYPE + msg.toStdString();
-    stdLogger.Exception(conv.c_str());
-    emit finished(false, msg);
-}
+} // namespace TTS

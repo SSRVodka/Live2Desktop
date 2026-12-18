@@ -1,33 +1,13 @@
-
-#include <QtWidgets/QApplication>
-
-#include "utils/consts.h"
-#include "utils/logger.h"
-
-#include "drivers/allocator.h"
 #include "drivers/wavFileHandler.h"
+#include <cmath>
 
-#define TEST_WAV "test_data/test_format.wav"
-
-int main(int argc, char *argv[]) {
-    QApplication app(argc, argv);
-    chdir(QCoreApplication::applicationDirPath().toStdString().c_str());
-    Allocator allocator;
-    Csm::CubismFramework::StartUp(&allocator);
-    Csm::CubismFramework::Initialize();
-    
-    WavFileHandler handler;
-    assert(handler.Start(TEST_WAV));
-
-    int test_time = 100;
-    std::string testMsg = "Current RMS: ";
-
-    while (test_time-- > 0) {
-        handler.Update(0.08);
-        stdLogger.Test(testMsg + std::to_string(handler.GetRms()));
-    }
-
-    Csm::CubismFramework::Dispose();
-
-    return 0;
+int main(int argc, char** argv) {
+    WavFileHandler wav;
+    if (argc != 2 || !wav.Start(argv[1])) return 1;
+    if (!wav.Update(0) || wav.GetRms() != 0) return 2;
+    if (!wav.Update(0.08f) || std::abs(wav.GetRms()-0.006926f) > 0.00001f) return 3;
+    if (!wav.Update(0.08f) || std::abs(wav.GetRms()-0.134510f) > 0.00001f) return 4;
+    wav.Update(100);
+    if (wav.Update(0.01f) || wav.GetRms() != 0) return 5;
+    return wav.Start("missing.wav") ? 6 : 0;
 }

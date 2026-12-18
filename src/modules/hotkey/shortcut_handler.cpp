@@ -61,7 +61,8 @@ GlobalHotKeyHandler::GlobalHotKeyHandler(QObject *parent): QObject(parent) {
     display = XOpenDisplay(nullptr);
     if (!display) {
         stdLogger.Exception("Unable to open X display");
-        QCoreApplication::exit(1);
+        listener = nullptr;
+        return;
     }
 
     // Start the global key listener thread
@@ -71,6 +72,7 @@ GlobalHotKeyHandler::GlobalHotKeyHandler(QObject *parent): QObject(parent) {
 }
 
 GlobalHotKeyHandler::~GlobalHotKeyHandler() {
+    if (!listener) return;
     listener->stopListening();
     listener->wait();
     delete listener;

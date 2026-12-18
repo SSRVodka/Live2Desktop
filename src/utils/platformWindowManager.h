@@ -21,10 +21,7 @@
 
 class PlatformWindowManager {
 public:
-    static PlatformWindowManager& instance() {
-        static PlatformWindowManager instance;
-        return instance;
-    }
+    PlatformWindowManager();
 
     enum class Platform {
         Windows,
@@ -58,8 +55,6 @@ public:
     bool restoreGeometryFromSettings(const QString& org, const QString& app, const QString& key, QWidget* widget);
 
 private:
-    explicit PlatformWindowManager();
-    ~PlatformWindowManager() = default;
 
     Platform detectPlatform();
     bool waitForWindow(int timeoutMs = 5000);

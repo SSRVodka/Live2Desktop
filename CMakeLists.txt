@@ -32,6 +32,9 @@ if(BUILD_TESTING)
   add_executable(test_session test/test_session.cpp)
   target_link_libraries(test_session PRIVATE application_core)
   add_test(NAME session COMMAND test_session)
+  add_executable(test_wavfilehandler test/drivers/test_wavfilehandler.cpp)
+  target_link_libraries(test_wavfilehandler PRIVATE application_core)
+  add_test(NAME wav COMMAND test_wavfilehandler "${PROJECT_SOURCE_DIR}/test/data/test_format.wav")
 endif()
 option(CORE_ONLY "Build the application logic without desktop dependencies" OFF)
 if(CORE_ONLY)
@@ -92,7 +95,7 @@ if(FRAMEWORK_USE_GLAD_GLLOADER)
 endif()
 
 # Find Qt libraries
-find_package(Qt5 COMPONENTS Core Gui Widgets REQUIRED)
+find_package(Qt5 COMPONENTS Core Gui Widgets Concurrent REQUIRED)
 
 # Define Qt5 Process Functions for UIC (specific output headers)
 # Output[output_form_headers]: Headers file list
@@ -159,6 +162,7 @@ set(QCC_QRC
   resources.qrc
 )
 set(MOC_HEADERS
+  src/modules/sessionAdapter.h
   src/gui/animeWidget.h
   src/gui/configDialog.h
   src/gui/mainWindow.h
@@ -169,6 +173,7 @@ set(MOC_HEADERS
 set(MAIN_SRC
   src/main.cpp
   src/modules/chat/mcpRuntime.cpp
+  src/modules/sessionAdapter.cpp
 
   icon.rc
 
@@ -176,7 +181,6 @@ set(MAIN_SRC
   src/drivers/cubismEngine.cpp
   src/drivers/model.cpp
   src/drivers/modelParameters.cpp
-  src/drivers/resourceLoader.cpp
   src/drivers/textureManager.cpp
   src/drivers/tools.cpp
   src/gui/animeWidget.cpp
@@ -227,6 +231,7 @@ target_link_libraries(${APP_NAME}
   Qt5::Core
   Qt5::Gui
   Qt5::Widgets
+  Qt5::Concurrent
 )
 
 # Link Modules
@@ -260,15 +265,11 @@ else()
   unix_build()
 endif()
 
-# --------- Modules Config Manager ----------
+add_library(settings STATIC src/config/module_config.cpp src/drivers/resourceLoader.cpp)
+target_include_directories(settings PUBLIC src ${THIRD_PARTY_PATH})
+target_link_libraries(settings PUBLIC Qt5::Core)
+target_link_libraries(${APP_NAME} settings)
 
-# Add config manager & config tasks
-target_sources(${APP_NAME}
-  PRIVATE
-  src/config/module_config.cpp
-  src/config/module_config.h
-)
-
-# -------------- Build Tests --------------
-
-add_subdirectory(${PROJECT_SOURCE_DIR}/test)
+if(BUILD_TESTING)
+  add_subdirectory(test)
+endif()

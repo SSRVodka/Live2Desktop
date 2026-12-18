@@ -1,69 +1,51 @@
+#include <QApplication>
+#include <QDir>
+#include <QLockFile>
+#include <QMessageBox>
+#include <QTimer>
+#include <csignal>
+#include <cstdlib>
+#include <ctime>
 
-#include <QtCore/QDir>
-#include <QtWidgets/QApplication>
-#include <QtWidgets/QMessageBox>
-
-#include "utils/cleaner.hpp"
-#include "utils/logger.h"
 #include "gui/mainWindow.h"
+#include "modules/sessionAdapter.h"
 #include "drivers/resourceLoader.h"
 
+namespace {
+volatile std::sig_atomic_t stopping = 0;
+void requestStop(int) { stopping = 1; }
+} // namespace
 
-int main(int argc, char *argv[]) {
-    /* Initialize random seed. */
-    srand(time(NULL));
-
+int main(int argc, char** argv) {
+    std::srand(std::time(nullptr));
     QApplication app(argc, argv);
-    chdir(QCoreApplication::applicationDirPath().toStdString().c_str());
-
-    /* ------------ check app singleton START --------------- */
-
-    QString lockFile = QCoreApplication::applicationDirPath() + "/app.lock";
-    
-    if (QFile::exists(lockFile)) {
+    QDir::setCurrent(QCoreApplication::applicationDirPath());
+    QLockFile lock("app.lock");
+    lock.setStaleLockTime(0);
+    if (!lock.tryLock()) {
         QMessageBox::critical(
-            nullptr, 
-            QObject::tr("Application Singleton Check"), 
-            QObject::tr("The application is already starting/running and multiple instances are not allowed.\n"
-                "If you are pretty sure that the application is not running, manually delete the app.lock file in the run directory.")
-        );
-        return 0;
+            nullptr, appName,
+            QObject::tr("Another instance is running or the application directory is read-only."));
+        return 1;
     }
-    QFile file(lockFile);
-    if (!file.open(QIODevice::WriteOnly)) {
-        QMessageBox::critical(
-            nullptr,
-            QObject::tr("Application Singleton Check"), 
-            QObject::tr("Unable to create program lock file, please check file permissions")
-        );
-        return 0;
-    }
-    file.close();
-    
-    Cleaner::instance().register_cleanup([lockFile]() {
-        QFile::remove(lockFile);
-    });
-
-    /* ------------ check app singleton END --------------- */
-
-
     ModelCatalog catalog;
     if (!catalog.load()) {
-        stdLogger.Exception("Failed to initialize resource loader, app aborted.");
-        return 0;
+        QMessageBox::critical(nullptr, appName, QObject::tr("Could not read the model catalog."));
+        return 1;
     }
-    mainWindow *win = new mainWindow(catalog, qApp);
-    win->show();
-    stdLogger.Info("App starts...");
-    int ret = app.exec();
-    if (ret) {
-        stdLogger.Exception("App exited unexpectedly");
-    } else {
-        stdLogger.Info("App exited normally");
-    }
-    delete win;
-
-    Cleaner::instance().execute_cleanup();
-
-    return ret;
+    std::signal(SIGINT, requestStop);
+    std::signal(SIGTERM, requestStop);
+    QTimer shutdown;
+    QObject::connect(&shutdown, &QTimer::timeout, &app, [&] {
+        if (stopping) app.quit();
+    });
+    shutdown.start(250);
+    ModuleConfig settings;
+    if (!settings.load(MODULE_CONFIG_FILE_PATH))
+        QMessageBox::warning(nullptr, appName,
+                             QObject::tr("Cannot load the module settings. Using defaults."));
+    SessionAdapter adapter(settings);
+    mainWindow window(catalog, adapter);
+    window.show();
+    return app.exec();
 }

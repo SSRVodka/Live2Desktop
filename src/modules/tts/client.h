@@ -1,34 +1,22 @@
 #pragma once
-
-#include <QtCore/QFile>
-#include <QtNetwork/QNetworkAccessManager>
-#include <QtNetwork/QNetworkReply>
-
+#include <QNetworkAccessManager>
+#include <QProcess>
 #include "utils/consts.h"
 
 namespace TTS {
-
-class Client : public QObject {
+class Client final : public QObject {
     Q_OBJECT
-public:
+  public:
+    explicit Client(QObject* parent = nullptr) : QObject(parent) {}
+    ~Client() override { cancel(); }
+    void generateSpeech(quint64 id, const tts_params_t& params, const QString& input, const QString& path);
+    void cancel();
+  signals:
+    void finished(quint64 id, bool success, QString result);
 
-    
-
-    explicit Client(QObject *parent = nullptr);
-    ~Client();
-    void generateSpeech(const tts_params_t &params, const QString& input, const QString& filePath);
-
-signals:
-    void finished(bool success, const QString& error);
-
-private:
-    QNetworkAccessManager m_manager;
-    QNetworkReply* m_currentReply = nullptr;
-    QScopedPointer<QFile> m_outputFile;
-
-    void cleanup();
-    void handleError(const QString& error);
+  private:
+    QNetworkAccessManager manager;
+    QNetworkReply* pending = nullptr;
+    QProcess* conversion = nullptr;
 };
-
-
-};
+} // namespace TTS

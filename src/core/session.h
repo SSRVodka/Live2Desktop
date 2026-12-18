@@ -34,7 +34,7 @@ struct SessionState {
 
 // The adapter delivers all completions on the same thread as commands.
 class SessionServices {
-public:
+  public:
     virtual ~SessionServices() = default;
     virtual void changed() = 0;
     virtual void request(Operation, const std::vector<Message>&) = 0;
@@ -47,7 +47,7 @@ public:
 };
 
 class Session {
-public:
+  public:
     explicit Session(SessionServices& services) : services(services) {}
     const SessionState& state() const { return data; }
     bool submit(std::string text);
@@ -58,10 +58,10 @@ public:
     void reply(Operation id, std::string text, std::vector<ToolCall> calls = {});
     void toolResults(Operation id, std::vector<std::string> results);
     void fail(Operation id, std::string error);
-    void playing(Operation id);
-    void stopped(Operation id);
+    bool playing(Operation id);
+    bool stopped(Operation id);
 
-private:
+  private:
     SessionServices& services;
     SessionState data;
     Operation next = 0, generation = 0, recording = 0, speech = 0;
