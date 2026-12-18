@@ -1,6 +1,6 @@
 # Configuration for multimodal sessions
 
-The [desktop](architecture.md#next-phase-delivery-order) configures the agent, transcription and synthesis independently. A text-only agent needs only its own profile. An application with its own agent can use either speech service on its own.
+The [desktop](architecture.md#live2desktop-integration) configures the agent, transcription and synthesis independently. A text-only agent needs only its own profile. An application with its own agent can use either speech service on its own.
 
 ## Ownership
 
@@ -13,9 +13,9 @@ The [desktop](architecture.md#next-phase-delivery-order) configures the agent, t
 
 The library accepts C++ values or their C ABI equivalents. It never locates desktop files, reads environment variables or depends on Qt settings. The desktop uses nlohmann/json for document edits, validates values in Qt-free code and supplies credentials only to the relevant adapter. Other hosts can construct sessions entirely in memory.
 
-## Proposed schema
+## Settings schema
 
-Use one per-user `settings.json` under the desktop application configuration directory. The loader and editor support only the current schema. The example below uses loopback endpoints.
+Open **Service settings** in the tray menu. The editor shows the full path to the per-user `settings.json` under `QStandardPaths::AppConfigLocation`. Save and restart to apply changes. The loader and editor support only the current schema. The example below uses loopback endpoints.
 
 ```json
 {
@@ -51,9 +51,12 @@ Use one per-user `settings.json` under the desktop application configuration dir
 }
 ```
 
-- **Agent selection.** An absent `active_agent` leaves agent interaction off. Otherwise resolve the name to one profile and a registered backend. The built-in adapter reads `chat` and optional `mcp`. External and host adapters validate their own options. Inactive profiles can survive a round trip without their adapters installed.
-- **Speech.** Omit either service to disable that conversion. Use complete endpoint URLs and separate model, timeout and optional credential references. Default to recorded push-to-talk and complete WAV segments. Opt into recorded transcript SSE, live Realtime input or incremental audio output only with a compatible endpoint. Live automatic turn detection needs one declared boundary source. See the [speech contract](speech.md#optional-capabilities).
-- **Routing.** Validate requested modalities against the backend at session creation and again for each turn. Native agent audio takes precedence in its declared direction when voice is requested. Use configured conversion only for the missing direction. Never duplicate captions as speech or reroute microphone data after a failure. Keep typed input usable when voice is unavailable.
+- **Agent selection.** Omit `active_agent` to use the avatar or speech services alone. The desktop supports `backend: "builtin"`. It reads the active profile and preserves inactive profiles in the editor. Other hosts provide their own backends in code.
+- **Chat.** Set `chat.images` to `true` to accept image attachments. The `stream` flag defaults to `true`. Optional `system_prompt` supplies initial instructions. Use the complete endpoint including the request path. Remove `credential_env` for services without authentication.
+- **Tools.** Enabling `mcp.enabled` starts a listener on `127.0.0.1:8889` by default. Each entry in `mcp.servers` has a `command` and optional `args`, `env`, `enabled` and `exclude_tools`. Only configure trusted commands. Keep secrets out of arguments and settings.
+- **Transcription.** Use `recording` for multipart WAV and JSON, `sse` for a streamed transcript of the same recording, or `realtime` with a WebSocket endpoint and Qt 5 WebSockets. Optional `language` specifies the language. Set `server_vad` to `true` only in live mode for automatic utterance boundaries.
+- **Synthesis.** Choose `wav` for a WAV response, `stream_wav` for a service that sends WAV incrementally or `pcm` for raw 24 kHz mono signed 16-bit samples. The decoder accepts incremental bytes in both WAV modes. See [speech](speech.md#optional-capabilities).
+- **Routing.** Omit either speech service to disable that direction. The built-in agent uses text and optional images. Hosts with native audio backends can exchange audio frames directly. Keep typed input available after voice failures.
 - **Defaults.** A fresh installation can show the avatar and edit settings with just `{"schema_version": 1}`. No microphone, network connection, listener or tool process starts from parsing settings. Keep service examples separate from the installed defaults.
 
 ## Load, edit and apply
@@ -66,7 +69,7 @@ flowchart TB
     Parse -->|Invalid| Error["Report field path and retain last valid settings"]
     Parse -->|Explicit save| Save["Atomically replace user document"]
     Parse -->|Valid load| Values["Typed settings"]
-    Save -->|Success| Values
+    Save -->|Next startup| Parse
     Values --> Select["Resolve selected options and credentials"]
     Select --> Session["New session"]
 ```
@@ -74,7 +77,7 @@ flowchart TB
 1. Read only `settings.json`. If it is absent, start with services disabled. Reject malformed documents and unsupported schema versions without rewriting them. Keep any active session running and let the user correct the document in the editor.
 2. Check selected references, required fields, URL schemes, positive timeouts, port ranges and mutually exclusive speech modes. Allow loopback HTTP for local services. Require explicit secure endpoints for remote traffic. Report the field path and reason without echoing secrets. Check live capabilities separately when connecting.
 3. Have the editor use the same validation path as startup. Commit validated edits atomically with `QSaveFile`. Closing unchanged writes nothing. A failed save leaves the previous file and active settings intact.
-4. Bind one immutable settings snapshot per session. Apply service edits on the next session and indicate pending changes in the UI. An explicit reconnect cancels and drains current work before replacing adapters. Changing an avatar or moving a window never reconnects a backend.
+4. Bind one immutable settings snapshot per session. Apply edits at the next application start. Changing an avatar or moving a window never reconnects a backend.
 
 ## Credentials and packaging
 

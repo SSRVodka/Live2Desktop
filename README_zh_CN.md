@@ -4,25 +4,11 @@
 
 [English](README.md)
 
-在桌面上用文字或语音与 Live2D 角色聊天。切换角色后，可以继续刚才的对话。
-
-现在可以[构建并运行桌面应用](#运行桌面应用)。独立的交互库仍在开发中。
-
-## 重构后的用法
-
-### 桌面应用
-
-在 [`settings.json`](docs/dev/configuration.md#proposed-schema) 中，将 `active_agent` 设为要使用的智能体配置名称，再从托盘菜单打开 **Chat**。如果智能体缺少某项语音能力，可以单独配置相应的服务。启用语音输出和绘图工具后，试着说“解释一下日食是怎么发生的，再画一张示意图”。角色开口讲解时，绘图工具可以同时作图，智能体也能继续生成下一句话。
-
-### 交互库
-
-1. 在 C++17 项目中链接交互库，或通过 C 接口从其他语言调用。应用无需依赖 Qt 或 Live2D。
-2. 创建会话，选择内置智能体或接入自己的智能体。订阅事件并发送文字、音频或图片。
-3. 收到文字和图片后及时显示，同步播放语音。用户打断时，取消当前轮次。
+通过文字或语音与 Live2D 桌面角色交流。对话过程中可以随时切换角色，也可以在自己的应用中单独使用交互库。
 
 ## 运行桌面应用
 
-安装 Git、CMake 3.16 或更高版本、支持 C++17 的编译器，以及包含 Multimedia 的 Qt 5.15 开发包。Linux 还需要 X11 和 OpenGL 开发包。Windows 请使用 MSVC，并在 CMake 配置命令中加上 `-DBUILD_SHARED_LIBS=OFF`。
+安装 Git、CMake 3.16 或更高版本、C++17 编译器和带 Multimedia 模块的 Qt 5.15。实时语音转写还需要 Qt 5 WebSockets。Linux 需要 X11 和 OpenGL 开发文件。Windows 请使用 MSVC，并在 CMake 配置命令中添加 `-DBUILD_SHARED_LIBS=OFF`。
 
 ```sh
 git clone --recurse-submodules https://github.com/SSRVodka/Live2Desktop.git
@@ -31,25 +17,23 @@ cmake -S . -B build -DBUILD_TESTING=OFF
 cmake --build build --config Release --target Live2Desktop --parallel 4
 ```
 
-在 `build/bin` 中找到 `Live2Desktop`。使用 Visual Studio 构建时，程序位于 `build/bin/Release`。启动前，打开程序所在目录下的 `config/module_config.json`。
+1. 在 `build/bin` 中启动 `Live2Desktop`。使用 Visual Studio 时，程序位于 `build/bin/Release`。桌面角色可以离线运行。在托盘菜单选择 **Switch** 切换角色，或选择 **Geometry Edit** 调整窗口大小和位置。
+2. 打开 **Service settings**，复制[配置示例](docs/dev/configuration.md#settings-schema)，填入服务地址和模型名称，删除不需要的服务。需要密钥时，在 `credential_env` 中填写存放密钥的环境变量名。保存并重启。
+3. 打开 **Chat**，输入消息，或点击 **Record** 录音，再点击 **Stop** 发送。启用图片输入后，按 `Ctrl+O` 添加图片。输入 `/say 你好` 试听语音，输入 `/clear` 清空对话。
 
-1. 首次使用时，将 `mcp.enable` 设为 `false`，跳过外部工具的启动。
-2. 如需聊天，将 `llm.model` 和 `llm.base_url` 分别设为模型名称和服务地址，地址末尾省略 `/v1/chat/completions`。如需从环境变量 `LLM_API_KEY` 读取密钥，请删除 `llm.api_key` 字段。
-3. 启动程序，从托盘菜单打开 **Chat** 开始聊天。选择 **Switch** 切换角色，选择 **Geometry Edit** 移动角色或调整大小。
+## 单独使用交互库
 
-在 Linux 上使用语音输入前，请在仓库根目录运行 `./get_model.sh`。按 `Ctrl+Shift+R` 开始录音，再按一次发送。如需语音回复，请安装 FFmpeg，将 `tts.server_url` 设为完整的语音合成接口地址，并填写 `tts.model` 和 `tts.voice`。修改配置后重启应用。
-
-### 不依赖 Qt 的 C++ 核心测试
-
-在仓库根目录运行[会话测试](test/test_session.cpp)和音频测试。
+交互库使用 C++17，无需 Qt 或 Live2D。构建静态库时，将 `BUILD_SHARED_LIBS` 设为 `OFF`。
 
 ```sh
-cmake -S . -B build-core -DCORE_ONLY=ON
-cmake --build build-core --config Release
-cd build-core
+cmake -S libraries/interaction -B build-lib -DBUILD_SHARED_LIBS=ON
+cmake --build build-lib --config Release
+cd build-lib
 ctest -C Release --output-on-failure
 ```
 
-项目采用 [Apache 2.0 许可证](LICENSE.txt)。Live2D 保留其 SDK 的著作权。应用使用了 [nlohmann/json](https://github.com/nlohmann/json)、[cpp-httplib](https://github.com/yhirose/cpp-httplib)、[ggml](https://github.com/ggml-org/ggml) 和 [cpp-mcp](https://github.com/hkr04/cpp-mcp)。
+将智能体接入会话，订阅事件并提交请求。应用可以在播放语音的同时接收文字和图片。参阅 [C++ 示例](libraries/interaction/test/interaction.cpp)或 [C 示例](libraries/interaction/test/consumer.c)。
+
+项目采用 [Apache 2.0 许可证](LICENSE.txt)。Live2D SDK 的版权归 Live2D 所有。应用还使用了 [stb](https://github.com/nothings/stb)、[nlohmann/json](https://github.com/nlohmann/json) 和 [mcp.cpp](https://github.com/SSRVodka/mcp.cpp)。
 
 [技术文档](docs/dev/architecture.md)

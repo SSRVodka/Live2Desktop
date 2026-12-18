@@ -1,10 +1,10 @@
 # Speech services and playback
 
-Proposed design for the [desktop architecture](architecture.md). Recognizers and synthesizers may run on the same machine or on different hosts. Each has its own endpoint, model, capability settings and timeout. Keep inference libraries, model loading and provider-specific parameters in the service.
+The [desktop](architecture.md) uses independent speech services. Recognizers and synthesizers may run on the same machine or on different hosts. Each has its own endpoint, model, capability settings and timeout. Keep inference libraries, model loading and provider-specific parameters in the service.
 
 ## Provider-independent speech contract
 
-Use the OpenAI Audio API as the baseline HTTP contract for transcription and synthesis. Configure the two endpoints independently in [host settings](configuration.md#proposed-schema). A native audio agent can handle either direction directly. Use returned transcripts as captions and skip synthesis when the agent already supplies audio. Run speech models in the service so the desktop has no recognizer dependency.
+Use the OpenAI Audio API as the baseline HTTP contract for transcription and synthesis. Configure the two endpoints independently in [host settings](configuration.md#settings-schema). A native audio agent can handle either direction directly. Use returned transcripts as captions and skip synthesis when the agent already supplies audio. Run speech models in the service so the desktop has no recognizer dependency.
 
 | Operation | Request | Result |
 |---|---|---|
@@ -15,27 +15,27 @@ Treat each configured URL as a complete endpoint. Send recording bytes so the se
 
 ### Optional capabilities
 
-Check each deployed service and model separately. Support for the two HTTP routes establishes only the baseline. With the proposed pipeline, the desktop can overlap generation and playback by sending one committed segment per request.
+Check each deployed service and model separately. Support for the two HTTP routes establishes only the baseline. The desktop can overlap generation and playback by sending one committed segment per request.
 
 | Capability | Adapter behavior |
 |---|---|
 | [Stream text from a recording](https://developers.openai.com/api/reference/resources/audio/subresources/transcriptions/streaming-events) | Upload the recording with `stream=true`. Read server-sent events (SSE) for transcript deltas and completion. The recording has already been captured. |
 | [Transcribe a live microphone](https://developers.openai.com/api/docs/guides/realtime-transcription) | Use a Realtime transcription session, for example over WebSocket. Append audio frames as they arrive. Map each committed input item to an utterance by `item_id`, since completions can arrive out of order. |
-| [Stream synthesized audio](https://developers.openai.com/api/docs/guides/text-to-speech) | Read audio bytes as they arrive from the speech endpoint. Prefer PCM or WAV where supported. Decode SSE only when explicitly requested and supported. Each request still supplies a complete text segment. |
+| [Stream synthesized audio](https://developers.openai.com/api/docs/guides/text-to-speech) | Read audio bytes as they arrive from the speech endpoint. Prefer PCM or WAV where supported. The desktop accepts binary audio responses. Each request still supplies a complete text segment. |
 
 ### Voice activity detection
 
 OpenAI exposes voice activity detection (VAD) within transcription and Realtime. There is no documented standalone `/v1/audio/vad` route. Keep three decisions separate.
 
 - **Push-to-talk** uses the user's start and stop commands. It works with the baseline HTTP routes and needs no VAD.
-- **Recorded audio** can use `chunking_strategy=auto` or a supported `server_vad` configuration to split the file during transcription. Internal chunks belong to the same utterance.
-- **Live audio** can use [Realtime turn detection](https://developers.openai.com/api/docs/guides/realtime-vad) on compatible models. Map `input_audio_buffer.speech_started` and `input_audio_buffer.speech_stopped` to activity events. For models requiring manual commits, let push-to-talk or an optional local detector decide when to commit. Choose one authority for each utterance boundary.
+- **Recorded audio** services may support `chunking_strategy=auto` or a supported `server_vad` configuration to split the file during transcription. The desktop uploads a single utterance and leaves chunking to the service.
+- **Live audio** can use [Realtime turn detection](https://developers.openai.com/api/docs/guides/realtime-vad) on compatible models. Map `input_audio_buffer.speech_started` and `input_audio_buffer.speech_stopped` to activity events. For models requiring manual commits, use push-to-talk. Each desktop capture ends after one utterance. Choose one authority for each utterance boundary.
 
 A speech boundary, microphone shutdown and transcript completion are distinct [interaction events](interaction.md). Submit only a nonempty final transcript once per utterance. If silence must stay on the device, detection must occur locally before upload.
 
 ## Audio processing
 
-The library owns the audio path from captured samples to agent input and from agent output to playable samples. Keep this module optional so text-only applications can build and run without audio libraries. The first implementation handles raw PCM and PCM in WAV containers in memory. It requires no FFmpeg executable, converter subprocess or temporary audio file. Additional codecs can use a separate in-process adapter later.
+The library owns the audio path from captured samples to agent input and from agent output to playable samples. Keep this module optional so text-only applications can build and run without audio libraries. The [converter](../../libraries/interaction/streams/audio.cpp) handles mono and stereo signed 16-bit and float 32-bit little-endian PCM at 8 to 192 kHz. The desktop sends 16 kHz mono WAV recordings or 24 kHz mono PCM to the live connection. It requires no FFmpeg executable, converter subprocess or temporary audio file. Additional codecs can use a separate in-process adapter later.
 
 ```mermaid
 flowchart TB
@@ -72,7 +72,7 @@ Green boxes show processing inside the library.
 
 ## Where latency accumulates
 
-Today the [recorder](../../src/modules/audio/audio_recorder.cpp) runs FFmpeg synchronously after capture. [Session::reply](../../src/core/session.cpp) waits for the entire response before requesting speech. The [TTS client](../../src/modules/tts/client.cpp) then waits for HTTP completion and launches FFmpeg to write a playback file. Both conversions force 16 kHz mono. Streaming text alone leaves these waits in place.
+[Session](../../libraries/interaction/core/session.cpp) starts synthesis when text is safe to speak. [AudioHandler](../../src/modules/audio/audio_handler.cpp) processes microphone, network and device I/O on a worker thread. Latency includes the wait for a committed phrase, the service response, conversion and device buffering. A complete WAV sent in one block delays playback until that block arrives.
 
 ### Playback and lip synchronization
 
@@ -95,12 +95,12 @@ The library computes optional RMS amplitude over the converted output frames. Ma
 | Sentence requests over HTTP | When the first sentence is committed | Once the first segment is decoded, while later sentences can still be generated |
 | Incremental audio | When the first speakable span is committed | Once the buffer holds enough samples to start, while more audio arrives |
 
-## Delivery sequence
+## Playback sequence
 
-1. **Stream text into sentence-sized HTTP requests.** Consume only spans allowed by the [interaction contract](interaction.md). Keep incomplete markup and multibyte characters across deltas. Exclude reasoning, tool payloads and fenced code. Split on Chinese and English sentence boundaries, protecting decimals, abbreviations and URLs. If punctuation is slow, use a bounded wait and a safe phrase boundary within committed text. Flush the last span on successful completion. During [concurrent tool calls](interaction.md#concurrent-output), speak only text the backend explicitly commits for the user. Defer ambiguous text until the backend confirms it.
-2. **Overlap synthesis and playback.** Use one speech operation per utterance with increasing segment numbers. Synthesize the next segment while playing the previous one. Bound queued audio by duration and limit outstanding requests. Pause submission when full. Play only contiguous segments. On a failed segment, stop the utterance and retain the readable reply. Never restart already played audio.
-3. **Consume incremental audio when supported.** Feed decoded chunks to one continuous PCM output, using the negotiated sample rate and channel layout. A small prebuffer absorbs jitter. Start playback as soon as enough frames are available, even if the HTTP response is still open.
-4. **Consider incremental text input separately.** A server can return audio chunks while requiring complete input text for each request. Enable a persistent bidirectional session only if the selected server documents text append, flush and cancellation semantics.
+1. For streaming chat without tools, split committed text at sentence boundaries. Every 650 ms the desktop checks for a phrase boundary in longer spans. Exclude reasoning blocks, fenced code and tool payloads. Flush the remaining text on successful completion.
+2. When the desktop advertises tools, wait for a final response without tool calls. A backend with an explicit final-answer channel can [commit earlier](interaction.md#concurrent-output) while independent tools run.
+3. Queue up to 64 pending segments under one speech operation. Request segments serially. Start the next request while the preceding audio plays. Feed one PCM output device incrementally and stop reading the response when the two-second playback buffer reaches its limit.
+4. On error, stop that utterance and keep the readable answer. On interruption, clear pending audio and reset the device before opening the microphone. A separate text-append protocol would require a provider that supports it.
 
 ```mermaid
 sequenceDiagram
