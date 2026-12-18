@@ -13,10 +13,10 @@ elseif(MSVC_VERSION GREATER_EQUAL 1920 AND MSVC_VERSION LESS 1930)
   # Visual Studio 2019
   set(COMPILER 142)
   message(STATUS "Visual Studio 2019 detected.")
-elseif(MSVC_VERSION GREATER_EQUAL 1930 AND MSVC_VERSION LESS 1950)
+elseif(MSVC_VERSION GREATER_EQUAL 1930 AND MSVC_VERSION LESS 1960)
   # Visual Studio 2022
   set(COMPILER 143)
-  message(STATUS "Visual Studio 2022 detected.")
+  message(STATUS "Using Cubism v143 libraries for MSVC ${MSVC_VERSION}.")
 elseif(MSVC)
   message(FATAL_ERROR "[${APP_NAME}] Unsupported Visual C++ compiler used.")
 else()

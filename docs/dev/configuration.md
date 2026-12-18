@@ -43,8 +43,16 @@ Reserve less than the total token budget and require a positive compaction targe
 
 - `skills.directories` lists roots containing skill directories. Read the metadata in each `SKILL.md` at discovery. Load instructions and referenced resources during [skill activation](libagent.md#skill-lifecycle).
 - `tools.history_search.enabled` controls retrieval of original records in the current conversation. History retrieval is the only built-in tool enabled by default.
-- `tools.screenshot.enabled` and `tools.shell.enabled` require both explicit opt-in and an available platform implementation. Linux uses `/bin/sh` for commands and `grim` on Wayland or ImageMagick `import` on X11 for screenshots. The command runs with the host account’s privileges. A skill cannot override these choices.
+- `tools.screenshot.enabled` and `tools.shell.enabled` require both explicit opt-in and an available platform implementation. Commands run with the host account’s privileges. A skill cannot override these choices.
 - `mcp.enabled` enables the configured MCP clients. Each entry in `mcp.servers` specifies a trusted `command` and optional `args`, `env`, `enabled` and `exclude_tools`. Apply exclusions before discovery and invocation.
+
+| Platform | Command interpreter | Full desktop capture |
+|---|---|---|
+| Linux on Hyprland or another Wayland compositor supporting screencopy | `/bin/bash` | Install `grim` at `/usr/bin/grim`. |
+| Linux on X11 | `/bin/bash` | Install ImageMagick with `/usr/bin/import`. |
+| Windows | Windows PowerShell (`powershell.exe`) | GDI and GDI+ capture the virtual desktop in an interactive session. No extra application is required. |
+
+Only the screenshot tool needs a capture helper on Linux. When both display variables are set, libagent uses Wayland. An X11 helper cannot capture the full Wayland desktop through XWayland. An unavailable tool is omitted from [discovery](libagent.md#tool-registry). Enable image input for a vision model to receive captured pixels.
 
 ### Speech and listening
 

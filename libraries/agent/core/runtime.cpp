@@ -176,7 +176,6 @@ void Runtime::endTurn() {
     for (auto& [name, _] : activeSkills)
         session.notify(Kind::SkillDeactivated, session.run, name);
     activeSkills.clear();
-    exposed.clear();
     reasoning.clear();
     rounds = 0;
 }

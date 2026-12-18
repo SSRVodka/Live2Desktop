@@ -136,6 +136,8 @@ bool Session::submitNow(std::string text, std::vector<Frame> parts, bool command
             return false;
         }
         history.clear();
+        runtime->retained.clear();
+        runtime->pages.clear();
         services.changed();
         return true;
     }

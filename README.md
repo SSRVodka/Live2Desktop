@@ -23,6 +23,8 @@ cmake --build build --config Release --target Live2Desktop --parallel 4
 
 Use **Load template** for a full example. Set `agent.logging.event_level` to `debug` to trace streaming events in the console.
 
+[Shell and screenshot tools](docs/dev/configuration.md#skills-and-tools) are off by default. Commands use Bash on Linux and Windows PowerShell on Windows. Linux screenshots need `grim` on Hyprland or ImageMagick’s `import` on X11. Windows uses built-in capture.
+
 Press Enter to send or Shift+Enter for a new line. Open **Chat options → Appearance** to switch between Dark and Light. To create a custom theme, export one, change its name and colors in the JSON file, then import it. [Theme fields](docs/dev/configuration.md#appearance)
 
 ## Embed libagent

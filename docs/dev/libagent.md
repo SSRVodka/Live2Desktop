@@ -205,13 +205,24 @@ Use the [Agent Skills format](https://agentskills.io/specification). Each skill 
 
 ### Tool registry
 
-Advertise frequently used tools directly and discover additional definitions on demand. Return matching schemas in deterministic order. The same registry validates and dispatches built-in, MCP and host-provided tools. Only enabled and available tools can be discovered or invoked.
+The session uses one registry for built-in, MCP and host tools. It always advertises enabled history retrieval and the skill helpers when skills exist. With even one available optional tool, the model receives `discover_tools` and a compact list of eligible names.
+
+1. Call `discover_tools` with `{}` to browse or `{"query":"shell"}` to search names and descriptions. Exact names come first. Keyword searches require every word and ignore ASCII case.
+2. Each page returns up to four entries in `matches`, including each tool’s name, description and parameter schema. Pass the returned `next_cursor` as the sole `cursor` argument to continue. Restart the search when the session or available catalog changes.
+3. Call a tool by its exact name. Searching leaves the advertised schemas unchanged. Every call, including a known name used without search, goes through availability, argument validation and the [same hooks](interaction.md#workflow-and-access-control).
+4. After a successful call, subsequent requests include the full schema. The session keeps the 16 most recently used optional tools and evicts the least recently used one. Denied and failed calls do not promote a tool. The selection survives turn boundaries and resets on `/clear` or session close.
+
+Skill activation lasts for the current task. Retaining a tool schema across turns grants no permission to use it.
 
 | Built-in tool | Default | Behavior |
 |---|---|---|
 | `history_search` | Enabled | Return bounded matches or a range around a message ID in the current conversation, including records covered by a checkpoint. |
 | `screenshot` | Disabled | Capture through a platform implementation. Return an attachment and include image bytes in model input only when supported. |
 | `shell` | Disabled | Execute through a platform implementation with cancellation, a timeout and bounded output. Report exit status and captured output. |
+
+The `shell` tool takes `command` and an optional `timeout_ms` (10 seconds by default, clamped to 10–30,000 ms). A completed process returns `exit_code` and combined `output`. Nonzero exit status marks the call failed. Cancellation, timeout and output above 64 KiB stop execution. Windows PowerShell accepts up to 12,000 UTF-16 code units per command.
+
+The `screenshot` tool takes `{}` and returns a PNG attachment up to 16 MiB. Windows also limits capture to 33,554,432 pixels. A change of capture target invalidates pending approval. See [platform requirements](configuration.md#skills-and-tools).
 
 All three implementations and their platform code live in libagent. Live2Desktop displays their events. A host may register additional tools backed by physical capabilities, including avatar motions. A headless build can omit unavailable platform implementations.
 

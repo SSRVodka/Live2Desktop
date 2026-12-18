@@ -1,14 +1,27 @@
 #include "core/runtime.h"
+#include "platform.h"
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <fstream>
-#include <set>
+#include <sstream>
 namespace agent {
 namespace {
 using Json = nlohmann::json;
 using namespace std::chrono_literals;
 const std::string emptyObject = R"({"type":"object","properties":{},"additionalProperties":false})";
 const std::string named = R"({"type":"object","properties":{"name":{"type":"string"}},"required":["name"]})";
+bool available(const std::string& name) {
+    return (name != "shell" && name != "screenshot") || platformAvailable(name);
+}
+Json specification(const Tool& t) {
+    return {{"name", t.name}, {"description", t.description}, {"parameters", Json::parse(t.schema)}};
+}
+std::string lower(std::string s) {
+    for (char& c : s)
+        if (c >= 'A' && c <= 'Z')
+            c += 'a' - 'A';
+    return s;
+}
 bool validate(const std::string& schema, const std::string& input) {
     auto j = Json::parse(input, nullptr, false), spec = Json::parse(schema);
     if (!j.is_object() || !spec.is_object())
@@ -83,17 +96,18 @@ void Runtime::builtins() {
              {}});
     }
     add({"discover_tools",
-         "Find available tools by keyword, then use their schemas",
-         R"({"type":"object","properties":{"query":{"type":"string"}}})",
+         "Find tools by name or keywords, or omit query to browse. Call matches directly. "
+         "Pass only cursor for the next page. Available tools include ",
+         R"({"type":"object","properties":{"query":{"type":"string"},"cursor":{"type":"string"}},"additionalProperties":false})",
          {}});
     for (std::string name : {"shell", "screenshot"}) {
-        if (!(name == "shell" ? config.shell : config.screenshot) || !platformAvailable(name))
+        if (!(name == "shell" ? config.shell : config.screenshot))
             continue;
         std::string schema =
             name == "shell"
                 ? R"({"type":"object","required":["command"],"properties":{"command":{"type":"string"},"timeout_ms":{"type":"integer"}},"additionalProperties":false})"
                 : emptyObject;
-        add({name, name == "shell" ? "Execute a command" : "Capture the display", schema,
+        add({name, name == "shell" ? shellDescription() : "Capture the display as PNG", schema,
              [name](auto& args, auto& stop) { return platformTool(name, args, stop); }});
     }
     for (auto& [name, spec] : mcp.definitions) {
@@ -115,21 +129,69 @@ bool Session::addTool(Tool t) {
     auto name = t.name;
     return runtime->registry.emplace(name, std::move(t)).second;
 }
+std::vector<std::string> Runtime::catalog() const {
+    std::vector<std::string> names;
+    for (const auto& [name, tool] : registry)
+        if (tool.execute && available(name))
+            names.push_back(name);
+    return names;
+}
 std::string Runtime::definitions() const {
     Json result = Json::array();
-    size_t deferred = 0;
-    for (auto& [_, t] : registry)
-        if (t.execute)
-            ++deferred;
-    for (auto& [name, t] : registry) {
-        if (name == "discover_tools" && deferred <= 1)
+    const auto names = catalog();
+    for (const auto& [name, tool] : registry) {
+        if (name == "discover_tools" && names.empty())
             continue;
-        if (t.execute && deferred > 1 && !exposed.count(name))
+        if (tool.execute && (std::find(retained.begin(), retained.end(), name) == retained.end() ||
+                             !std::binary_search(names.begin(), names.end(), name)))
             continue;
-        Json spec = {{"name", name}, {"description", t.description}, {"parameters", Json::parse(t.schema)}};
-        result.push_back({{"type", "function"}, {"function", spec}});
+        auto spec = specification(tool);
+        if (name == "discover_tools") {
+            auto& description = spec["description"].get_ref<std::string&>();
+            for (const auto& entry : names)
+                description += (entry == names.front() ? "" : ", ") + entry;
+        }
+        result.push_back({{"type", "function"}, {"function", std::move(spec)}});
     }
     return result.empty() ? "" : result.dump();
+}
+ToolResult Runtime::discover(std::string query, const std::string& cursor) {
+    auto names = catalog();
+    size_t offset = 0;
+    if (!cursor.empty()) {
+        auto page = std::find_if(pages.begin(), pages.end(), [&](auto& p) { return p.cursor == cursor; });
+        if (!query.empty() || page == pages.end() || names != page->catalog)
+            return {"Invalid or expired cursor. Restart the search.", {}, true};
+        query = page->query;
+        offset = page->offset;
+    }
+    if (query.size() > 256)
+        return {"Search query too long", {}, true};
+    std::istringstream words(lower(query));
+    std::vector<std::string> terms;
+    for (std::string word; words >> word;)
+        terms.push_back(word);
+    std::vector<std::string> matches;
+    for (const auto& name : names) {
+        auto key = lower(name);
+        auto text = key + " " + lower(registry.at(name).description);
+        if (terms.size() == 1 && terms.front() == key)
+            matches.insert(matches.begin(), name);
+        else if (std::all_of(terms.begin(), terms.end(),
+                             [&](auto& term) { return text.find(term) != text.npos; }))
+            matches.push_back(name);
+    }
+    Json result = {{"matches", Json::array()}};
+    const auto end = std::min(offset + 4, matches.size());
+    for (size_t i = offset; i < end; ++i)
+        result["matches"].push_back(specification(registry.at(matches[i])));
+    if (end < matches.size()) {
+        if (pages.size() == 16)
+            pages.pop_front();
+        pages.push_back({std::to_string(Session::allocate()), std::move(query), std::move(names), end});
+        result["next_cursor"] = pages.back().cursor;
+    }
+    return {result.dump()};
 }
 ToolResult Runtime::local(const Request& r) {
     auto j = Json::parse(r.arguments);
@@ -149,15 +211,9 @@ ToolResult Runtime::local(const Request& r) {
     }
     auto query = j.value("query", "");
     Json result = Json::array();
-    if (r.name == "discover_tools") {
-        for (auto& [name, t] : registry)
-            if (t.execute && (name + " " + t.description).find(query) != std::string::npos) {
-                exposed.insert(name);
-                result.push_back(name);
-                if (result.size() >= 8)
-                    break;
-            }
-    } else if (r.name == "history_search") {
+    if (r.name == "discover_tools")
+        return discover(query, j.value("cursor", ""));
+    if (r.name == "history_search") {
         auto limit = std::clamp(j.value("limit", 5), 1, 20);
         auto id = j.value("id", uint64_t(0));
         for (size_t i = session.data.generation == Generation::Idle ? session.history.size()
@@ -235,7 +291,8 @@ Operation Runtime::schedule(std::string name, std::string args, Operation batch,
         job.display = captureDisplay();
     job.revision = session.observers.revision();
     job.deadline = Clock::now() + job.tool.decisionTimeout;
-    if (it == registry.end() || jobs.size() > 64 || job.request.arguments.size() > 1024 * 1024) {
+    if (it == registry.end() || !available(name) || jobs.size() > 64 ||
+        job.request.arguments.size() > 1024 * 1024) {
         complete(job, Status::Denied, {});
         return id;
     }
@@ -326,10 +383,15 @@ void Runtime::execute(Job& j) {
         return;
     }
     if (!j.tool.execute) {
-        complete(j, Status::Completed, local(j.request));
+        auto result = local(j.request);
+        complete(j, result.failed ? Status::Failed : Status::Completed, std::move(result));
         return;
     }
-    j.task = std::async(std::launch::async, [&j] { return j.tool.execute(j.request.arguments, j.cancel); });
+    j.task = std::async(std::launch::async, [&j] {
+        if (j.request.name == "screenshot" && j.display != captureDisplay())
+            return ToolResult{"Capture display changed", {}, true};
+        return j.tool.execute(j.request.arguments, j.cancel);
+    });
 }
 void Runtime::complete(Job& j, Status status, ToolResult result) {
     if (j.terminal)
@@ -352,6 +414,12 @@ void Runtime::complete(Job& j, Status status, ToolResult result) {
         return;
     }
 
+    if (status == Status::Completed && j.tool.execute) {
+        retained.erase(std::remove(retained.begin(), retained.end(), name), retained.end());
+        retained.push_back(name);
+        if (retained.size() > 16)
+            retained.pop_front();
+    }
     const auto kind = result.failed ? Kind::ToolFailed : Kind::ToolCompleted;
     if (!j.batch) {
         session.notify(kind, id, {}, nullptr, name);

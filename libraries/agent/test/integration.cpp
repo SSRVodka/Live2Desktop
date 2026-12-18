@@ -1,11 +1,13 @@
 #include "agent/runtime.h"
 #include "agent/openai.h"
+#include <nlohmann/json.hpp>
 #include <fstream>
 #include <future>
 #include <iostream>
 #include <thread>
 #include <stdexcept>
 using namespace agent;
+using Json = nlohmann::json;
 using namespace std::chrono_literals;
 namespace fs = std::filesystem;
 #define CHECK(x)                                                                                             \
@@ -87,7 +89,14 @@ void policies() {
           host.tools.find("Extra tool") == std::string::npos);
     s->reply(host.current, "", {{"discover", "discover_tools", R"({"query":"extra"})"}});
     until(*s, [&] { return !s->usingTools(); });
+    auto matches = Json::parse(host.input.back().text).at("matches");
+    CHECK(matches.size() == 1 && matches[0]["name"] == "extra" && matches[0]["parameters"].is_object());
+    CHECK(host.tools.find("Extra tool") == std::string::npos);
+    s->reply(host.current, "", {{"use", "extra", "{}"}});
+    until(*s, [&] { return !s->usingTools(); });
     CHECK(host.tools.find("Extra tool") != std::string::npos);
+    s->reply(host.current, "done");
+    CHECK(s->submit("next turn") && host.tools.find("Extra tool") != std::string::npos);
     s->reply(host.current, "done");
     s->hooks().drain();
     started = 0;
@@ -138,6 +147,51 @@ void policies() {
     invalid.reset();
     auto fail = s->hooks().before("test", [](auto&) -> Decision { throw 1; });
     CHECK(invoke(*s, "test").status == Status::Denied && executed == 1 && started == 1);
+}
+void disclosure() {
+    Agent owner;
+    Host host;
+    auto one = owner.openSession("one", &host, &host);
+    auto two = owner.openSession("two", &host, &host);
+    auto add = [](Session& s, int i) {
+        CHECK(s.addTool({"item" + std::to_string(i), "Catalog entry " + std::to_string(i), "{}",
+                         [](auto&, auto&) { return ToolResult{"ok"}; }}));
+    };
+    auto schemas = [&](Session& s) {
+        CHECK(s.submit("list"));
+        auto result = Json::parse(host.tools);
+        s.reply(host.current, "ok");
+        return result;
+    };
+    add(*one, 0);
+    auto initial = schemas(*one);
+    CHECK(initial.size() == 2 && initial.dump().find("item0") != std::string::npos);
+    for (int i = 1; i < 17; ++i)
+        add(*one, i);
+    for (int i = 0; i < 17; ++i)
+        add(*two, i);
+    auto page = Json::parse(invoke(*one, "discover_tools", R"({"query":"CATALOG entry"})").result);
+    CHECK(page["matches"].size() == 4);
+    auto cursor = Json{{"cursor", page.at("next_cursor")}}.dump();
+    CHECK(invoke(*two, "discover_tools", cursor).status == Status::Failed);
+    auto next = Json::parse(invoke(*one, "discover_tools", cursor).result);
+    CHECK(next["matches"].size() == 4 && page["matches"][3]["name"] < next["matches"][0]["name"]);
+    auto exact = Json::parse(invoke(*one, "discover_tools", R"({"query":"ITEM1"})").result);
+    CHECK(exact["matches"][0]["name"] == "item1");
+    add(*one, 17);
+    CHECK(invoke(*one, "discover_tools", cursor).status == Status::Failed);
+    auto deny = one->hooks().before("item0", [](auto&) { return Decision::Deny; });
+    CHECK(invoke(*one, "item0").status == Status::Denied && schemas(*one).size() == 2);
+    deny.reset();
+    for (int i = 0; i < 16; ++i)
+        CHECK(invoke(*one, "item" + std::to_string(i)).status == Status::Completed);
+    CHECK(invoke(*one, "item0").status == Status::Completed);
+    CHECK(invoke(*one, "item16").status == Status::Completed);
+    auto retained = schemas(*one);
+    CHECK(retained.size() == 18 && retained == schemas(*one) && schemas(*two).size() == 2);
+    for (auto& item : retained)
+        CHECK(item["function"]["name"] != "item1");
+    CHECK(one->submit("/clear") && schemas(*one).size() == 2);
 }
 void approvalScope() {
     Agent owner;
@@ -297,6 +351,7 @@ void images(const fs::path& root) {
                       }}));
     s->setAttachmentPolicy([](auto& m, auto&) { return m.toolId != "second"; });
     CHECK(s->submit("draw"));
+    CHECK(host.tools.find("discover_tools") != std::string::npos);
     s->reply(host.current, "", {{"first", "draw", "{}"}, {"second", "draw", R"({"x":2})"}});
     until(*s, [&] { return s->state().history.back().toolStatus == "completed"; });
     auto page = s->page(0, 2);
@@ -393,16 +448,32 @@ void history(const fs::path& root) {
     CHECK(rejected);
     CHECK(invoke(*s, "screenshot").status == Status::Denied);
     CHECK(invoke(*s, "shell").status == Status::Denied);
+#if defined(__linux__) || defined(_WIN32)
+    opts.shell = true;
 #ifdef __linux__
     unsetenv("WAYLAND_DISPLAY");
     unsetenv("DISPLAY");
     opts.screenshot = true;
-    opts.shell = true;
+    const char* command = u8"values=(one '你好'); printf %s \"${values[1]}\"";
+    const char* sleep = "sleep 10";
+    const char* large = "head -c 70000 /dev/zero";
+#else
+    const char* command = u8"Write-Output (@('one','你好')[1])";
+    const char* sleep = "Start-Sleep -Seconds 10";
+    const char* large = "Write-Output ('a' * 70000)";
+#endif
     auto enabled = Agent(opts).openSession("enabled");
     CHECK(invoke(*enabled, "screenshot").status == Status::Denied);
-    CHECK(invoke(*enabled, "shell", R"({"command":"printf hello"})").result.find("hello") !=
-          std::string::npos);
-    CHECK(invoke(*enabled, "shell", R"({"command":"sleep 1","timeout_ms":20})").status == Status::Failed);
+    CHECK(invoke(*enabled, "discover_tools").result.find("screenshot") == std::string::npos);
+    auto deny = enabled->hooks().before("shell", [](auto&) { return Decision::Deny; });
+    CHECK(invoke(*enabled, "shell", Json{{"command", command}}.dump()).status == Status::Denied);
+    deny.reset();
+    auto output = invoke(*enabled, "shell", Json{{"command", command}}.dump());
+    CHECK(output.status == Status::Completed && output.result.find(u8"你好") != std::string::npos);
+    auto error = invoke(*enabled, "shell", R"({"command":"exit 7"})");
+    CHECK(error.status == Status::Failed && Json::parse(error.result)["exit_code"] == 7);
+    auto timed = invoke(*enabled, "shell", Json{{"command", sleep}, {"timeout_ms", 30}}.dump());
+    CHECK(timed.status == Status::Failed && timed.result.find("timed out") != std::string::npos);
     Operation running = 0;
     auto began = enabled->hooks().on(Kind::ToolStarted, [&](auto& e) { running = e.operation; });
     int cancelled = 0;
@@ -410,12 +481,14 @@ void history(const fs::path& root) {
         if (r.status == Status::Cancelled)
             ++cancelled;
     });
-    auto id = enabled->invoke("shell", R"({"command":"sleep 10"})");
+    auto id = enabled->invoke("shell", Json{{"command", sleep}}.dump());
     until(*enabled, [&] { return running == id; });
+    std::this_thread::sleep_for(50ms);
     CHECK(enabled->cancelOperation(id) && !enabled->cancelOperation(id));
     enabled->hooks().drain();
     CHECK(cancelled == 1);
-    CHECK(invoke(*enabled, "shell", R"({"command":"head -c 70000 /dev/zero"})").status == Status::Failed);
+    auto oversized = invoke(*enabled, "shell", Json{{"command", large}}.dump());
+    CHECK(oversized.status == Status::Failed && oversized.result.find("output limit") != std::string::npos);
 #endif
 }
 #ifdef __linux__
@@ -460,6 +533,7 @@ int main(int argc, char** argv) {
         }
 #endif
         policies();
+        disclosure();
         approvalScope();
         delivery();
         closeDuringCallback();

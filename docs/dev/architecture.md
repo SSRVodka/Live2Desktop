@@ -103,7 +103,7 @@ cmake -E chdir build-lib ctest -C Release --output-on-failure
 cmake --install build-lib --prefix ./install --config Release
 ```
 
-On Linux, CMake enables an isolated screenshot test when it finds `xvfb-run` and ImageMagick’s `import`. Run CTest with Xvfb and xauth on the executable search path.
+On Linux, CMake enables an isolated screenshot test when it finds `xvfb-run` and ImageMagick’s `import`. Run CTest with Xvfb and xauth on the executable search path. On Windows the screenshot test copies a private bitmap and encodes it as PNG. An interactive desktop is required to capture a real screen.
 
 Set `AGENT_AUDIO=OFF` to omit PCM conversion in standalone builds. Consumers use `find_package(agent CONFIG REQUIRED)` and link the `agent` target. Set `CMAKE_PREFIX_PATH` to the install prefix.
 

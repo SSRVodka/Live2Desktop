@@ -40,7 +40,15 @@ class Runtime {
     std::map<std::string, Skill> skills;
     std::map<std::string, std::string> activeSkills;
     std::map<std::string, Tool> registry;
-    std::set<std::string> exposed;
+    std::deque<std::string> retained;
+    struct SearchPage {
+        std::string cursor, query;
+        std::vector<std::string> catalog;
+        size_t offset;
+    };
+    std::deque<SearchPage> pages;
+    std::vector<std::string> catalog() const;
+    ToolResult discover(std::string query, const std::string& cursor);
     std::unique_ptr<Http> http;
     std::mutex postMutex;
     std::deque<std::function<void(Session&)>> posted;
@@ -85,7 +93,4 @@ class Runtime {
     void cancel();
     void poll();
 };
-ToolResult platformTool(const std::string&, const std::string&, const std::atomic<bool>&);
-std::string captureDisplay();
-bool platformAvailable(const std::string&);
 } // namespace agent
