@@ -3,6 +3,8 @@
 #include <fstream>
 #include <regex>
 #include <algorithm>
+#include <chrono>
+#include <ctime>
 
 namespace agent {
 namespace {
@@ -66,6 +68,21 @@ std::string prefix(std::string s, size_t n) {
         --n;
     return s.substr(0, n);
 }
+std::string expandPrompt(std::string text) {
+    const auto marker = std::string("{{current_date}}");
+    const auto now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+    std::tm local{};
+#ifdef _WIN32
+    localtime_s(&local, &now);
+#else
+    localtime_r(&now, &local);
+#endif
+    char date[11]{};
+    std::strftime(date, sizeof(date), "%Y-%m-%d", &local);
+    for (size_t pos = 0; (pos = text.find(marker, pos)) != std::string::npos; pos += 10)
+        text.replace(pos, marker.size(), date);
+    return text;
+}
 } // namespace
 void Runtime::discoverSkills() {
     for (auto& root : config.skillRoots) {
@@ -94,7 +111,7 @@ std::string Runtime::activate(const std::string& name) {
     return "Skill activated";
 }
 std::string Runtime::prompt() const {
-    auto text = config.llm.system_prompt;
+    auto text = expandPrompt(config.llm.system_prompt);
     for (auto& [name, skill] : skills)
         text += "\nSkill " + name + ": " + skill.description;
     for (auto& [name, body] : activeSkills)

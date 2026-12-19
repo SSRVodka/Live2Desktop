@@ -1,6 +1,6 @@
 # Live2Desktop
 
-<img src="logo.png" width="220" alt="Live2Desktop">
+<img src="figures/demo.png" alt="Live2Desktop">
 
 [简体中文](README_zh_CN.md) | [Download a release](https://github.com/SSRVodka/Live2Desktop/releases)
 
@@ -16,7 +16,108 @@ Live2Desktop runs on **`libagent`**, a native C++ library we built for multimoda
 
 1. Extract the entire release package. Keep the folders together. Run `bin/Live2Desktop.exe` on Windows or `bin/Live2Desktop` on Linux.
 2. Open the system tray menu. Choose **Switch** to pick a character or **Geometry Edit** to move and resize it. Press Enter to finish positioning.
-3. Open **Service settings** to connect your services. The app creates a personal `settings.json` on first launch and shows its location above the editor. Chat, microphone input and spoken replies are off by default.
+3. Open **Service settings** to connect your services. The app creates a personal `settings.json` on first launch and shows its location above the editor. The default location is [here](#where-your-files-are-stored). Chat, microphone input and spoken replies are off by default.
+
+## Configuration Example
+
+For the configuration template, see `config/settings.json` in this repository.
+
+Here is a more detailed configuration example, covering most services and built-in tools, for your reference:
+
+<details>
+<summary>JSON Configuration Example</summary>
+
+```json
+{
+  "schema_version": 1,
+  "agent": {
+    "logging": {
+      "event_level": "info"
+    },
+    "model": {
+      "enabled": true,
+      "endpoint": "https://api.deepseek.com/chat/completions",
+      "model": "deepseek-flash",
+      "api_key": "sk-xxxx",
+      "api_key_env": "",
+      "stream": true,
+      "images": true,
+      "extra_body": {
+        "thinking": {"type": "enabled"},
+	    "reasoning_effort": "low"
+      },
+      "timeout_ms": 30000
+    },
+    "prompt": {
+      "files": [],
+      "text": "You are a helpful assistant and today is {{current_date}}."
+    },
+    "context": {
+      "max_tokens": 32768,
+      "reserved_output_tokens": 4096,
+      "compact": {
+        "threshold": 0.8,
+        "target": 0.4,
+        "preserve_recent_turns": 4
+      }
+    },
+    "skills": {
+      "directories": [
+        "skills"
+      ]
+    },
+    "tools": {
+      "history_search": {
+        "enabled": true
+      },
+      "screenshot": {
+        "enabled": true
+      },
+      "shell": {
+        "enabled": true
+      },
+      "deepseek_search": {
+        "enabled": true,
+        "endpoint": "https://api.deepseek.com",
+        "api_key": "sk-xxxx",
+        "api_key_env": "",
+        "count": 10,
+        "timeout_ms": 30000
+      }
+    },
+    "mcp": {
+      "enabled": false,
+      "servers": {},
+      "pinned_tools": []
+    },
+    "physical": {
+      "speech": {
+        "enabled": true,
+        "auto_speak": true,
+        "tts": {
+          "endpoint": "http://127.0.0.1:8880/v1/audio/speech",
+          "model": "kokoro",
+	      "voice": "af_jessica",
+	      "mode": "stream_wav",
+	      "timeout_ms": 30000
+        }
+      },
+      "hearing": {
+        "enabled": true,
+        "stt": {
+          "endpoint": "http://127.0.0.1:8080/v1/audio/transcriptions",
+	      "model": "rapidspeech-asr",
+	      "mode": "recording",
+          "server_vad": false,
+	      "timeout_ms": 30000
+        }
+      }
+    }
+  }
+}
+```
+
+</details>
 
 ## Get your first reply
 

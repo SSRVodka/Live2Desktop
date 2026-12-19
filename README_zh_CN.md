@@ -1,6 +1,6 @@
 # Live2Desktop
 
-<img src="logo.png" width="220" alt="Live2Desktop">
+<img src="figures/demo.png" alt="Live2Desktop">
 
 [English](README.md) | [下载发行版](https://github.com/SSRVodka/Live2Desktop/releases)
 
@@ -16,7 +16,109 @@ Live2Desktop 的核心是 **`libagent`**。这是我们为多模态智能体开�
 
 1. 完整解压发行包并保留目录结构。Windows 运行 `bin/Live2Desktop.exe`，Linux 运行 `bin/Live2Desktop`。
 2. 打开系统托盘菜单。选择 **Switch** 切换角色，或选择 **Geometry Edit** 移动角色、调整窗口大小。调整好后按 Enter。
-3. 打开 **Service settings**。首次启动时，应用会生成个人配置文件 `settings.json`，编辑器上方会显示文件路径。聊天、语音输入和朗读默认关闭。
+3. 打开 **Service settings**。首次启动时，应用会生成个人配置文件 `settings.json`，默认存放位置参见 [下文](#%E6%96%87%E4%BB%B6%E4%BF%9D%E5%AD%98%E4%BD%8D%E7%BD%AE)，编辑器上方会显示文件路径。聊天、语音输入和朗读工具默认关闭。
+
+
+## 配置示例
+
+配置模板参见本仓库下的 `config/settings.json`。
+
+下面是一个比较详细的配置示例，包含了大多数服务和内置工具，可供参考：
+
+<details>
+<summary>示例 JSON 配置</summary>
+
+```json
+{
+  "schema_version": 1,
+  "agent": {
+    "logging": {
+      "event_level": "info"
+    },
+    "model": {
+      "enabled": true,
+      "endpoint": "https://api.deepseek.com/chat/completions",
+      "model": "deepseek-flash",
+      "api_key": "sk-xxxx",
+      "api_key_env": "",
+      "stream": true,
+      "images": true,
+      "extra_body": {
+        "thinking": {"type": "enabled"},
+	    "reasoning_effort": "low"
+      },
+      "timeout_ms": 30000
+    },
+    "prompt": {
+      "files": [],
+      "text": "You are a helpful assistant and today is {{current_date}}."
+    },
+    "context": {
+      "max_tokens": 32768,
+      "reserved_output_tokens": 4096,
+      "compact": {
+        "threshold": 0.8,
+        "target": 0.4,
+        "preserve_recent_turns": 4
+      }
+    },
+    "skills": {
+      "directories": [
+        "skills"
+      ]
+    },
+    "tools": {
+      "history_search": {
+        "enabled": true
+      },
+      "screenshot": {
+        "enabled": true
+      },
+      "shell": {
+        "enabled": true
+      },
+      "deepseek_search": {
+        "enabled": true,
+        "endpoint": "https://api.deepseek.com",
+        "api_key": "sk-xxxx",
+        "api_key_env": "",
+        "count": 10,
+        "timeout_ms": 30000
+      }
+    },
+    "mcp": {
+      "enabled": false,
+      "servers": {},
+      "pinned_tools": []
+    },
+    "physical": {
+      "speech": {
+        "enabled": true,
+        "auto_speak": true,
+        "tts": {
+          "endpoint": "http://127.0.0.1:8880/v1/audio/speech",
+          "model": "kokoro",
+	      "voice": "af_jessica",
+	      "mode": "stream_wav",
+	      "timeout_ms": 30000
+        }
+      },
+      "hearing": {
+        "enabled": true,
+        "stt": {
+          "endpoint": "http://127.0.0.1:8080/v1/audio/transcriptions",
+	      "model": "rapidspeech-asr",
+	      "mode": "recording",
+          "server_vad": false,
+	      "timeout_ms": 30000
+        }
+      }
+    }
+  }
+}
+```
+
+</details>
 
 ## 开始聊天
 
@@ -110,6 +212,7 @@ Live2Desktop 的核心是 **`libagent`**。这是我们为多模态智能体开�
 | 聊天记录和附件 | `%LOCALAPPDATA%\Live2Desktop` | `~/.local/share/Live2Desktop` |
 
 Linux 下如果设置了 `XDG_CONFIG_HOME` 和 `XDG_DATA_HOME`，应用会使用对应目录。你选择的服务会收到需要处理的内容，包括聊天消息、图片或录音。分享配置前请移除密钥。
+
 
 项目采用 [Apache 2.0 许可证](LICENSE.txt)。Live2D SDK 的版权归 Live2D 所有。
 
