@@ -17,3 +17,5 @@ Live2Desktop is the desktop application. It renders the character, presents chat
 | [Sessions and events](interaction.md) | Hooks, access control, concurrent output, cancellation and logging |
 | [Speech and listening](speech.md) | Transcription, synthesis, audio processing, playback and lip sync |
 | [Hyprland](hyprland.md) | Global recording shortcuts, avatar placement and compositor communication |
+
+- [MCP transports](mcp.md) covers stdio, legacy SSE and Streamable HTTP configuration.
