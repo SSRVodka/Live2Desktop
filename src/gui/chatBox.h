@@ -1,5 +1,6 @@
 #pragma once
 #include <QDialog>
+#include <QListWidget>
 #include <QHash>
 #include <QTextEdit>
 #include <QToolButton>
@@ -29,6 +30,8 @@ class ChatBox final : public QDialog {
     void newConversation();
     void restyle();
     void updateComposer();
+    void updateSuggestions();
+    void applySuggestion();
     void updateTitle();
     void send();
     void attach();
@@ -37,6 +40,7 @@ class ChatBox final : public QDialog {
     Transcript* transcript;
     QLabel *title, *status, *notice, *thumbnail, *emptyTitle, *emptyText, *emblem;
     QWidget *empty, *attachmentBar;
+    QListWidget* commandPopup = nullptr;
     QToolButton *conversationsButton, *menuButton, *attachButton, *removeButton;
     struct Draft {
         QString text;

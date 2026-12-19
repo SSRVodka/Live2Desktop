@@ -197,7 +197,7 @@ Each feature is optional. You can use different providers for chat, transcriptio
 <details>
 <summary>Skills, tools and privacy</summary>
 
-To install a skill, put its folder under `skills/` beside `settings.json`. For example, a skill named `translator` goes in `skills/translator/SKILL.md`. Restart and type `/translator` followed by your request.
+To install a skill, put its folder under `skills/` beside `settings.json`. For example, a skill named `translator` goes in `skills/translator/SKILL.md`.
 
 Screen capture and shell commands are off by default. Enable their settings under `agent.tools`.
 - **Web search** uses DeepSeek Search and Fetch. Enable `agent.tools.deepseek_search`, then set `api_key` or `api_key_env`.

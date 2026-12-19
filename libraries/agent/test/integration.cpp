@@ -485,7 +485,8 @@ void history(const fs::path& root) {
         if (e.kind == Kind::Compacted)
             ++compacted;
     });
-    CHECK(s->submit("/explain original", {{Modality::Image, "image", 0, 0, "image/png"}}));
+    CHECK(s->submit("/skill explain"));
+    CHECK(s->submit("original", {{Modality::Image, "image", 0, 0, "image/png"}}));
     CHECK(invoke(*s, "skill_resource", R"({"name":"explain","path":"ref"})").result == "resource");
     CHECK(invoke(*s, "skill_resource", R"({"name":"explain","path":"../../a"})").status == Status::Failed);
     CHECK(host.prompt.find("Secret instructions") != std::string::npos);
@@ -493,7 +494,8 @@ void history(const fs::path& root) {
     s->setReasoning(host.current, "private");
     s->reply(host.current, "Answer");
     CHECK(host.spoken == 0 && activated == 1 && released == 1);
-    CHECK(s->submit("/say manual") && host.spoken == 1);
+    const auto beforeInvalidCommand = s->state().history.size();
+    CHECK(!s->submit("/say manual") && s->state().history.size() == beforeInvalidCommand);
     CHECK(s->submit("again"));
     CHECK(host.prompt.find("Explain objects") != std::string::npos);
     CHECK(host.prompt.find("Secret instructions") == std::string::npos);
@@ -501,6 +503,20 @@ void history(const fs::path& root) {
     until(*s, [&] { return !s->usingTools(); });
     CHECK(activated == 2 && s->state().history.back().toolStatus == "failed");
     s->reply(host.current, "ok");
+    CHECK(s->addTool({"echo", "Echo a value",
+                      R"({"type":"object","required":["value"],"properties":{"value":{"type":"string"}},"additionalProperties":false})",
+                      [](const std::string& raw, const std::atomic<bool>&) {
+                          auto value = Json::parse(raw).at("value").get<std::string>();
+                          return ToolResult{"echo:" + value, {}, false};
+                      }}));
+    const auto beforeCall = s->state().history.size();
+    CHECK(s->submit(R"(/call echo {"value":"ok"})"));
+    until(*s, [&] { return s->state().ready() && s->state().history.size() == beforeCall + 2; });
+    CHECK(s->state().history.back().role == "tool" &&
+          s->state().history.back().toolStatus == "completed" &&
+          s->state().history.back().text == "echo:ok");
+    const auto beforeUnknown = s->state().history.size();
+    CHECK(!s->submit("/unknown") && s->state().history.size() == beforeUnknown);
     for (int i = 0; i < 12; ++i) {
         CHECK(s->submit(std::string(300, 'a')));
         s->reply(host.current, "ok");

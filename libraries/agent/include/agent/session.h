@@ -124,8 +124,10 @@ struct SessionState {
     Input microphone = Input::Dialog;
     std::string partial, error, transcript;
     std::vector<Frame> images;
-    bool voiceActive = false, automaticCapture = false;
-    bool ready() const { return capture == Capture::Idle && generation == Generation::Idle; }
+    bool voiceActive = false, automaticCapture = false, userToolPending = false;
+    bool ready() const {
+        return capture == Capture::Idle && generation == Generation::Idle && !userToolPending;
+    }
     Activity activity() const;
     std::string visibleReply() const;
 };
@@ -157,12 +159,13 @@ class Session {
     Session(const Session&) = delete;
     const SessionState& state() const { return data; }
     bool usingTools() const {
-        return data.generation == Generation::Tools ||
+        return data.userToolPending || data.generation == Generation::Tools ||
                (data.generation != Generation::Idle && !activeTools.empty());
     }
     using Listener = std::function<void(const Event&)>;
     void subscribe(Listener listener) { listeners.push_back(std::move(listener)); }
     bool submit(std::string text, std::vector<Frame> parts = {});
+    std::vector<std::string> commandSuggestions(const std::string& text) const;
     void cancel();
     void toggleRecording(Input source);
     void transcript(Operation id, std::string text);
@@ -199,6 +202,7 @@ class Session {
     bool closing = false;
     size_t spoken = 0;
     bool nativeAudio = false, allowed = false, provisional = false, speechFailed = false;
+    bool userToolPending = false;
     std::set<std::string> activeTools, finishedTools;
     uint64_t lastTime[3]{};
     size_t queuedBytes[3]{}, imageBytes = 0;

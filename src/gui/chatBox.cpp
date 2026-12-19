@@ -14,6 +14,7 @@
 #include <QImageReader>
 #include <QInputMethodEvent>
 #include <QLabel>
+#include <QListWidget>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPainter>
@@ -201,12 +202,19 @@ ChatBox::ChatBox(SessionAdapter& owner, QWidget* parent) : QDialog(parent), adap
     inputEdit->setObjectName("draft");
     inputEdit->setAcceptRichText(false);
     inputEdit->setTabChangesFocus(true);
-    inputEdit->setPlaceholderText(adapter.acceptsText()     ? tr("Message…")
-                                  : adapter.speechEnabled() ? tr("Type /say followed by text…")
+    inputEdit->setPlaceholderText(adapter.acceptsText()     ? tr("Message or /command…")
+                                  : adapter.speechEnabled() ? tr("Type a /command…")
                                                             : tr("Chat is offline"));
     inputEdit->setAccessibleName(tr("Message"));
     inputEdit->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     inputEdit->installEventFilter(this);
+    commandPopup = new QListWidget(this);
+    commandPopup->setObjectName("commandSuggestions");
+    commandPopup->setFocusPolicy(Qt::NoFocus);
+    commandPopup->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    commandPopup->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    commandPopup->hide();
+    connect(commandPopup, &QListWidget::itemClicked, this, [this] { applySuggestion(); });
     layout->addWidget(inputEdit);
     auto* actions = new QHBoxLayout;
     actions->setSpacing(4);
@@ -342,7 +350,7 @@ void ChatBox::reloadShortcuts() {
 }
 void ChatBox::updateComposer() {
     const auto& state = adapter.session().state();
-    bool generating = state.generation != Generation::Idle;
+    bool generating = state.generation != Generation::Idle || state.userToolPending;
     bool draft = !inputEdit->toPlainText().trimmed().isEmpty() || !attachment.isEmpty();
     bool stop = generating || (state.playback != Playback::Idle && !draft);
     bool enabled = state.ready() && (adapter.acceptsText() || adapter.speechEnabled());
@@ -359,6 +367,40 @@ void ChatBox::updateComposer() {
         : ctrlEnter ? tr("Send (Ctrl+Enter)") : tr("Send (Enter)");
     sendBtn->setToolTip(action);
     sendBtn->setAccessibleName(action);
+    updateSuggestions();
+}
+void ChatBox::updateSuggestions() {
+    if (!commandPopup || !inputEdit->isEnabled()) {
+        if (commandPopup) commandPopup->hide();
+        return;
+    }
+    const auto text = inputEdit->toPlainText();
+    if (!text.startsWith('/') || text.contains('\n')) {
+        commandPopup->hide();
+        return;
+    }
+    const auto items = adapter.session().commandSuggestions(text.toStdString());
+    commandPopup->clear();
+    for (const auto& item : items)
+        commandPopup->addItem(QString::fromStdString(item));
+    if (items.empty()) {
+        commandPopup->hide();
+        return;
+    }
+    commandPopup->setCurrentRow(0);
+    const int height = qMin(int(commandPopup->sizeHintForRow(0) * items.size() + 8), 180);
+    const auto origin = inputEdit->mapTo(this, QPoint(0, 0));
+    commandPopup->setGeometry(origin.x(), qMax(0, origin.y() - height - 2), inputEdit->width(), height);
+    commandPopup->show();
+    commandPopup->raise();
+}
+void ChatBox::applySuggestion() {
+    if (!commandPopup || !commandPopup->currentItem())
+        return;
+    inputEdit->setPlainText(commandPopup->currentItem()->text());
+    inputEdit->moveCursor(QTextCursor::End);
+    commandPopup->hide();
+    inputEdit->setFocus();
 }
 void ChatBox::refresh() {
     const auto& state = adapter.session().state();
@@ -413,6 +455,23 @@ bool ChatBox::eventFilter(QObject* obj, QEvent* event) {
             composing = !static_cast<QInputMethodEvent*>(event)->preeditString().isEmpty();
         if (event->type() == QEvent::KeyPress) {
             auto* key = static_cast<QKeyEvent*>(event);
+            if (commandPopup && commandPopup->isVisible()) {
+                if (key->key() == Qt::Key_Down || key->key() == Qt::Key_Up) {
+                    const auto delta = key->key() == Qt::Key_Down ? 1 : -1;
+                    const auto row = qBound(0, commandPopup->currentRow() + delta, commandPopup->count() - 1);
+                    commandPopup->setCurrentRow(row);
+                    return true;
+                }
+                if (key->key() == Qt::Key_Tab || key->key() == Qt::Key_Return ||
+                    key->key() == Qt::Key_Enter) {
+                    applySuggestion();
+                    return true;
+                }
+                if (key->key() == Qt::Key_Escape) {
+                    commandPopup->hide();
+                    return true;
+                }
+            }
             if ((key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter) &&
                 (key->modifiers() & ~Qt::KeypadModifier) == (ctrlEnter ? Qt::ControlModifier : Qt::NoModifier)) {
                 if (!composing && !key->isAutoRepeat())

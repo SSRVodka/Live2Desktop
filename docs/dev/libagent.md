@@ -132,7 +132,7 @@ Drive the session with `ia_poll` on its owner thread. A hook can post a command 
 | Capability | Trigger | Behavior |
 |---|---|---|
 | Automatic speech | `message.committed` with `auto_speak` enabled | Queue each new user-facing span once. Start synthesis at phrase boundaries and flush the remainder at completion. |
-| Manual speech | Explicit API call or `/say` | Speak the supplied text even when automatic speech is off. |
+| Manual speech | Explicit host API call | Speak the supplied text even when automatic speech is off. |
 | Listening | Record button, hotkey or explicit API call | Check capture availability before interrupting playback. Present partial transcripts and submit one nonempty final transcript. |
 | Other physical actions | Registered tools such as `point_at` or `play_motion` | Validate the call and ask the coordinator to schedule the action through the registered implementation. |
 

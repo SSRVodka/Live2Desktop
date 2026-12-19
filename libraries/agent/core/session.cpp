@@ -20,6 +20,17 @@ std::string speakable(std::string s) {
     return s;
 }
 // Re-evaluate the unclosed sentence when a chunk ends inside markup or a URL.
+struct SlashCommand {
+    std::string name, arguments;
+};
+bool parseSlashCommand(const std::string& text, SlashCommand& command) {
+    if (text.size() < 2 || text.front() != '/' || std::isspace(static_cast<unsigned char>(text[1])))
+        return false;
+    const auto end = text.find_first_of(" \r\n\t", 1);
+    command.name = text.substr(1, end == text.npos ? text.size() - 1 : end - 1);
+    command.arguments = end == text.npos ? "" : trim(text.substr(end + 1));
+    return true;
+}
 size_t sentenceEnd(const std::string& s, bool phrase) {
     for (size_t i = 0; i < s.size(); ++i) {
         if (s.compare(i, 3, "。") == 0 || s.compare(i, 3, "！") == 0 || s.compare(i, 3, "？") == 0)
@@ -111,48 +122,76 @@ bool Session::submit(std::string text, std::vector<Frame> parts) {
 }
 bool Session::submitNow(std::string text, std::vector<Frame> parts, bool commands) {
     text = trim(text);
-    if (!data.ready() || (text.empty() && parts.empty()))
-        return false;
     data.error.clear();
     data.transcript.clear();
     speechFailed = false;
-    if (commands && parts.empty() && text == "/compact") {
-        try {
-            runtime->context(true, runtime->definitions());
+    SlashCommand command;
+    if (commands && parseSlashCommand(text, command)) {
+        auto reject = [&](const std::string& message) {
+            data.error = message;
+            notify(Kind::Failure, 0, data.error);
+            return false;
+        };
+        if (!data.ready())
+            return reject("Commands require an idle session");
+        if (!parts.empty())
+            return reject("Slash commands do not accept attachments");
+        if (command.name == "compact") {
+            if (!command.arguments.empty())
+                return reject("/compact does not accept arguments");
+            try {
+                runtime->context(true, runtime->definitions());
+                return true;
+            } catch (...) {
+                return reject("Unable to compact context");
+            }
+        }
+        if (command.name == "clear") {
+            if (!command.arguments.empty())
+                return reject("/clear does not accept arguments");
+            stopSpeech();
+            try {
+                runtime->repository.clear();
+            } catch (...) {
+                return reject("Unable to clear conversation");
+            }
+            history.clear();
+            runtime->retainPinned();
+            runtime->pages.clear();
+            services->changed();
             return true;
-        } catch (...) {
-            data.error = "Unable to compact context";
-            notify(Kind::Failure, 0, data.error);
-            return false;
         }
-    }
-    if (commands && parts.empty() && text == "/clear") {
-        stopSpeech();
-        try {
-            runtime->repository.clear();
-        } catch (...) {
-            data.error = "Unable to clear conversation";
-            notify(Kind::Failure, 0, data.error);
-            return false;
+        if (command.name == "skill") {
+            const auto end = command.arguments.find_first_of(" \r\n\t");
+            if (command.arguments.empty() || end != command.arguments.npos)
+                return reject("Usage: /skill <skill-name>");
+            if (!runtime->skills.count(command.arguments))
+                return reject("Unknown skill: " + command.arguments);
+            try {
+                runtime->activate(command.arguments);
+                services->changed();
+                return true;
+            } catch (...) {
+                return reject("Unable to activate skill: " + command.arguments);
+            }
         }
-        history.clear();
-        runtime->retainPinned();
-        runtime->pages.clear();
-        services->changed();
-        return true;
-    }
-    if (commands && parts.empty() && (text == "/say" || text.rfind("/say ", 0) == 0)) {
-        if (!services->speechEnabled() || trim(text.substr(4)).empty()) {
-            data.error = "Speech synthesis and text are required";
-            notify(Kind::Failure, 0, data.error);
-            return false;
+        if (command.name == "call") {
+            const auto end = command.arguments.find_first_of(" \r\n\t");
+            if (command.arguments.empty() || end == command.arguments.npos)
+                return reject("Usage: /call <tool-name> <json-object>");
+            const auto name = command.arguments.substr(0, end);
+            const auto arguments = trim(command.arguments.substr(end + 1));
+            if (arguments.empty())
+                return reject("Usage: /call <tool-name> <json-object>");
+            std::string error;
+            if (!runtime->callUserTool(text, name, arguments, error))
+                return reject(error);
+            return true;
         }
-        stopSpeech();
-        run = 0;
-        startSpeech(trim(text.substr(4)));
-        finishSpeech();
-        return true;
+        return reject("Unknown command: /" + command.name);
     }
+    if (!data.ready() || (text.empty() && parts.empty()))
+        return false;
     auto caps = capabilities();
     bool valid = text.empty() || caps.text;
     for (const auto& p : parts)
@@ -166,23 +205,15 @@ bool Session::submitNow(std::string text, std::vector<Frame> parts, bool command
     }
     stopSpeech();
     run = allocate();
-    if (commands && !text.empty() && text.front() == '/') {
-        auto name = text.substr(1, text.find_first_of(" \n") - 1);
-        if (runtime->skills.count(name)) {
-            try {
-                runtime->activate(name);
-            } catch (...) {
-                data.error = "Unable to load skill";
-                notify(Kind::Failure, 0, data.error);
-                return false;
-            }
-        }
-    }
     turnStart = history.size();
     store({"user", std::move(text), {}, {}, std::move(parts)});
     ask();
     return true;
 }
+std::vector<std::string> Session::commandSuggestions(const std::string& text) const {
+    return runtime->commandSuggestions(text);
+}
+
 void Session::ask() {
     data.generation = Generation::Awaiting;
     const bool firstRequest = data.history.back().role == "user";
@@ -393,6 +424,8 @@ void Session::toolActivity(Operation id, std::string callId, bool started) {
     });
 }
 void Session::interrupt() {
+    if (data.generation == Generation::Idle && userToolPending)
+        runtime->cancel();
     if (data.generation != Generation::Idle) {
         data.generation = Generation::Idle;
         data.partial.clear();

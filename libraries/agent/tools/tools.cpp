@@ -164,6 +164,76 @@ bool Runtime::available(const std::string& name) const {
         return capture && capture->available();
     return true;
 }
+std::vector<std::string> Runtime::commandSuggestions(const std::string& input) const {
+    std::vector<std::string> result;
+    if (input.empty() || input.front() != '/')
+        return result;
+    const auto body = input.substr(1);
+    const auto space = body.find_first_of(" \r\n\t");
+    const auto command = body.substr(0, space);
+    const auto prefix = space == body.npos ? "" : body.substr(space + 1);
+    const auto add = [&](std::string value) {
+        if (value.rfind(input, 0) == 0)
+            result.push_back(std::move(value));
+    };
+    if (space == body.npos) {
+        for (const auto& name : {std::string("/clear"), std::string("/compact"), std::string("/skill"),
+                                 std::string("/call")})
+            add(name);
+        return result;
+    }
+    if (command == "skill") {
+        for (const auto& [name, _] : skills)
+            add("/skill " + name);
+    } else if (command == "call") {
+        const auto end = prefix.find_first_of(" \r\n\t");
+        const auto toolPrefix = prefix.substr(0, end);
+        for (const auto& [name, _] : registry)
+            if (available(name) && (toolPrefix.empty() || name.rfind(toolPrefix, 0) == 0))
+                result.push_back("/call " + name + " ");
+    }
+    return result;
+}
+bool Runtime::validateTool(const std::string& name, const std::string& arguments, std::string& error) const {
+    const auto it = registry.find(name);
+    if (it == registry.end()) {
+        error = "Unknown tool: " + name;
+        return false;
+    }
+    if (!available(name)) {
+        error = "Tool unavailable: " + name;
+        return false;
+    }
+    if (!validate(it->second.schema, arguments)) {
+        error = "Invalid arguments for tool: " + name;
+        return false;
+    }
+    return true;
+}
+bool Runtime::callUserTool(const std::string& command, const std::string& name, const std::string& arguments,
+                           std::string& error) {
+    if (session.userToolPending) {
+        error = "A user tool call is already running";
+        return false;
+    }
+    if (!validateTool(name, arguments, error))
+        return false;
+    const auto id = Session::allocate();
+    const auto start = session.history.size();
+    session.store({"user", command});
+    Message pending;
+    pending.role = "tool";
+    pending.toolId = std::to_string(id);
+    pending.toolName = name;
+    pending.toolStatus = "pending";
+    session.store(std::move(pending));
+    const auto index = session.history.size() - 1;
+    session.userToolPending = true;
+    session.data.userToolPending = true;
+    session.services->changed();
+    schedule(name, arguments, 0, 0, nullptr, id, true, start, index);
+    return true;
+}
 bool Runtime::pinned(const std::string& name) const {
     return std::find(config.pinnedTools.begin(), config.pinnedTools.end(), name) != config.pinnedTools.end();
 }
@@ -396,8 +466,9 @@ void Runtime::run(std::vector<ToolCall> calls) {
         schedule(calls[i].name, calls[i].arguments, session.generation, i);
 }
 Operation Runtime::schedule(std::string name, std::string args, Operation batch, size_t index,
-                            const Request* parent) {
-    auto id = Session::allocate();
+                            const Request* parent, Operation forced, bool user, size_t historyStart,
+                            size_t historyIndex) {
+    auto id = forced ? forced : Session::allocate();
     auto it = registry.find(name);
     Tool tool = it == registry.end() ? Tool{} : it->second;
     if (parent)
@@ -409,6 +480,9 @@ Operation Runtime::schedule(std::string name, std::string args, Operation batch,
     jobs.emplace(id, std::move(p));
     job.batch = batch;
     job.index = index;
+    job.user = user;
+    job.historyStart = historyStart;
+    job.historyIndex = historyIndex;
     job.revision = session.observers.revision();
     job.deadline = Clock::now() + job.tool.decisionTimeout;
     if (it == registry.end() || !available(name) || jobs.size() > 64 ||
@@ -539,6 +613,21 @@ void Runtime::complete(Job& j, Status status, ToolResult result) {
         }
     }
     const auto kind = result.failed ? Kind::ToolFailed : Kind::ToolCompleted;
+    if (j.user) {
+        auto& m = session.history[j.historyIndex];
+        m.text = std::move(result.text);
+        m.attachments = std::move(result.images);
+        m.toolStatus = status == Status::Cancelled ? "cancelled" : result.failed ? "failed" : "completed";
+        try {
+            repository.save(session.history, j.historyStart);
+        } catch (...) {
+            session.data.error = "Unable to persist user tool result";
+        }
+        session.userToolPending = false;
+        session.data.userToolPending = false;
+        session.notify(kind, id, m.toolId, nullptr, name);
+        return;
+    }
     if (!j.batch) {
         session.notify(kind, id, {}, nullptr, name);
         return;

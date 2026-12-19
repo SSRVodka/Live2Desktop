@@ -99,9 +99,9 @@ int main() {
     session.toggleRecording(Input::Dialog);
     session.transcript(io.captureId, "   ");
     CHECK(state.activity() == Activity::Idle && state.ready() && io.requests == 2);
-    CHECK(session.submit("/say local") && io.spoken == "local");
+    const auto beforeInvalid = state.history.size();
+    CHECK(!session.submit("/say local") && !state.error.empty() && state.history.size() == beforeInvalid);
     CHECK(!session.stopped(speaking));
-    CHECK(state.playback == Playback::Synthesizing);
     CHECK(session.submit("/clear") && state.history.empty() && io.requests == 2);
     CHECK(session.submit("test"));
     session.chunk(io.requestId, "partial");

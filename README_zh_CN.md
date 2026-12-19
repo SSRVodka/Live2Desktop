@@ -199,7 +199,7 @@ sudo pacman -S --needed libx11 libxcb libxkbcommon wayland mesa pipewire pipewir
 <details>
 <summary>技能、工具与隐私</summary>
 
-将技能文件夹放进 `settings.json` 同目录下的 `skills/` 中。例如，名为 `translator` 的技能应放在 `skills/translator/SKILL.md`。重启后，输入 `/translator` 并在后面写下你的请求。
+将技能文件夹放进 `settings.json` 同目录下的 `skills/` 中。例如，名为 `translator` 的技能应放在 `skills/translator/SKILL.md`。
 
 截图和命令行工具默认关闭。只有在信任模型和服务商的情况下，才建议开启 `agent.tools.screenshot.enabled` 或 `agent.tools.shell.enabled`。模型可以直接调用这些工具。截图可能包含隐私信息，命令会以你的账户权限执行。
 

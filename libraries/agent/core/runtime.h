@@ -6,6 +6,7 @@
 #include <optional>
 #include <stdexcept>
 #include <unordered_map>
+#include <limits>
 struct sqlite3;
 namespace agent {
 class History {
@@ -76,7 +77,9 @@ class Runtime {
         Clock::time_point deadline;
         std::future<std::pair<Decision, std::string>> checks;
         std::future<ToolResult> task;
-        bool waiting = false, terminal = false;
+        bool waiting = false, terminal = false, user = false;
+        size_t historyStart = std::numeric_limits<size_t>::max();
+        size_t historyIndex = std::numeric_limits<size_t>::max();
     };
     std::map<Operation, std::unique_ptr<Job>> jobs;
     size_t resultStart = 0;
@@ -87,10 +90,16 @@ class Runtime {
     bool pinned(const std::string&) const;
     void retainPinned();
     std::string activate(const std::string&);
+    std::vector<std::string> commandSuggestions(const std::string&) const;
+    bool validateTool(const std::string&, const std::string&, std::string&) const;
+    bool callUserTool(const std::string&, const std::string&, const std::string&, std::string&);
     std::string definitions() const;
     std::string prompt() const;
     std::vector<Message> context(bool force, const std::string& tools);
-    Operation schedule(std::string, std::string, Operation, size_t, const Request* parent = nullptr);
+    Operation schedule(std::string, std::string, Operation, size_t, const Request* parent = nullptr,
+                       Operation forced = 0, bool user = false,
+                       size_t historyStart = std::numeric_limits<size_t>::max(),
+                       size_t historyIndex = std::numeric_limits<size_t>::max());
     void execute(Job&);
     void complete(Job&, Status, ToolResult);
     void step(Job&);

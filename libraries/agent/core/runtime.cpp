@@ -197,7 +197,7 @@ void Runtime::cancel() {
     http.reset();
     remaining = 0;
     for (auto& [_, job] : jobs)
-        if (!job->terminal && job->batch)
+        if (!job->terminal && (job->batch || job->user))
             complete(*job, Status::Cancelled, {});
 }
 } // namespace agent
