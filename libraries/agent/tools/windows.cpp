@@ -18,7 +18,9 @@ std::wstring commandLine(const std::string& command) {
         MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, command.data(), int(command.size()), nullptr, 0);
     if (size <= 0 || size > 12000)
         return {};
-    std::wstring script = L"[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)\n";
+    std::wstring script =
+        L"$ProgressPreference = 'SilentlyContinue'\n"
+        L"[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)\n";
     auto start = script.size();
     script.resize(start + size);
     MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, command.data(), int(command.size()),

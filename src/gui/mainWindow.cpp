@@ -215,12 +215,12 @@ void mainWindow::closeEvent(QCloseEvent* e) {
 void mainWindow::aboutAuthor() {
     QMessageBox::about(this, tr("About me & my program"),
                        QString("<h2>%1</h2>"
-                               "<p>Copyright &copy; 2023-2025 SSRVodka Inc. "
+                               "<p>Copyright &copy; 2023-2027 SSRVodka Inc. "
                                "%1 is a small application that "
                                "demonstrates numerous Qt classes, "
                                "which is written by C++/Qt.</p>"
                                "If you want to learn more about the application, or report a bug, "
-                               "please visit <a href='https://sjtuxhw.top/myBlog/'>my blog</a>"
+                               "please visit <a href='https://blog.sjtuxhw.top'>my blog</a>"
                                " or visit <a href='https://github.com/SSRVodka'>Github</a> :)")
                            .arg(appName));
 }
