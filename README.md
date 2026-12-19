@@ -14,6 +14,18 @@ Live2Desktop runs on **`libagent`**, a native C++ library we built for multimoda
 
 ## First launch
 
+The Linux environment needs to install GUI-related dependencies. X11 screenshots require ImageMagick. Wayland screenshots and global shortcuts need an available desktop portal and PipeWire:
+
+```bash
+# Debian/Ubuntu
+sudo apt install libx11-6 libxcb1 libx11-xcb1 libxkbcommon0 libwayland-client0 libegl1 libgl1 pipewire pipewire-pulse xdg-desktop-portal xdg-desktop-portal-gtk
+
+# ArchLinux
+sudo pacman -S --needed libx11 libxcb libxkbcommon wayland mesa pipewire pipewire-pulse xdg-desktop-portal xdg-desktop-portal-gtk
+```
+
+The bundle includes Qt and the application libraries.
+
 1. Extract the entire release package. Keep the folders together. Run `bin/Live2Desktop.exe` on Windows or `bin/Live2Desktop` on Linux.
 2. Open the system tray menu. Choose **Switch** to pick a character or **Geometry Edit** to move and resize it. Press Enter to finish positioning.
 3. Open **Service settings** to connect your services. The app creates a personal `settings.json` on first launch and shows its location above the editor. The default location is [here](#where-your-files-are-stored). Chat, microphone input and spoken replies are off by default.

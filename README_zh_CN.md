@@ -14,6 +14,19 @@ Live2Desktop 的核心是 **`libagent`**。这是我们为多模态智能体开�
 
 ## 首次启动
 
+
+Linux 环境需要安装图形界面相关依赖。X11 截图需要 ImageMagick。Wayland 截图和全局快捷键需要可用的桌面门户与 PipeWire：
+
+```bash
+# Debian/Ubuntu
+sudo apt install libx11-6 libxcb1 libx11-xcb1 libxkbcommon0 libwayland-client0 libegl1 libgl1 pipewire pipewire-pulse xdg-desktop-portal xdg-desktop-portal-gtk
+
+# ArchLinux
+sudo pacman -S --needed libx11 libxcb libxkbcommon wayland mesa pipewire pipewire-pulse xdg-desktop-portal xdg-desktop-portal-gtk
+```
+
+发行包已经包含 Qt 和应用程序库。
+
 1. 完整解压发行包并保留目录结构。Windows 运行 `bin/Live2Desktop.exe`，Linux 运行 `bin/Live2Desktop`。
 2. 打开系统托盘菜单。选择 **Switch** 切换角色，或选择 **Geometry Edit** 移动角色、调整窗口大小。调整好后按 Enter。
 3. 打开 **Service settings**。首次启动时，应用会生成个人配置文件 `settings.json`，默认存放位置参见 [下文](#%E6%96%87%E4%BB%B6%E4%BF%9D%E5%AD%98%E4%BD%8D%E7%BD%AE)，编辑器上方会显示文件路径。聊天、语音输入和朗读工具默认关闭。
