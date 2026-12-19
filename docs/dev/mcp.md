@@ -4,7 +4,7 @@ The tools section controls resident libagent functions.
 
 - discover_tools is always available when discoverable tools exist.
 - history_search, shell and screenshot each have an enabled setting.
-- deepseek_search and deepseek_fetch each have an enabled setting.
+- deepseek_search controls both DeepSeek Search and Fetch.
 - mcp.pinned_tools controls permanent MCP tool exposure.
 
 A local DeepSeek configuration can use an api_key directly:
@@ -14,9 +14,6 @@ A local DeepSeek configuration can use an api_key directly:
         "enabled": true,
         "api_key": "your-deepseek-key",
         "count": 5
-      },
-      "deepseek_fetch": {
-        "enabled": true
       }
     }
 

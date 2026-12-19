@@ -107,15 +107,11 @@ ModuleConfig ModuleConfig::parse(const std::string& text, std::filesystem::path 
         out.screenshot = false;
 #endif
         const auto deepseekSearch = tools.value("deepseek_search", Json::object());
-        const auto deepseekFetch = tools.value("deepseek_fetch", Json::object());
         out.deepseek.search = deepseekSearch.value("enabled", false);
-        out.deepseek.fetch = deepseekFetch.value("enabled", false);
-        out.deepseek.endpoint = deepseekSearch.value(
-            "endpoint", deepseekFetch.value("endpoint", out.deepseek.endpoint));
-        out.deepseek.api_key_env = deepseekSearch.value(
-            "api_key_env", deepseekFetch.value("api_key_env", ""));
-        out.deepseek.api_key = deepseekSearch.value(
-            "api_key", deepseekFetch.value("api_key", ""));
+        out.deepseek.fetch = out.deepseek.search;
+        out.deepseek.endpoint = deepseekSearch.value("endpoint", out.deepseek.endpoint);
+        out.deepseek.api_key_env = deepseekSearch.value("api_key_env", "");
+        out.deepseek.api_key = deepseekSearch.value("api_key", "");
         check(out.deepseek.api_key.empty() || out.deepseek.api_key_env.empty(),
               "DeepSeek credentials (choose api_key or api_key_env)");
         check(validKey(out.deepseek.api_key) && validKey(out.deepseek.api_key_env),
@@ -124,11 +120,10 @@ ModuleConfig ModuleConfig::parse(const std::string& text, std::filesystem::path 
                   out.deepseek.endpoint.rfind("http://127.0.0.1", 0) == 0 ||
                   out.deepseek.endpoint.rfind("http://localhost", 0) == 0,
               "DeepSeek endpoint");
-        out.deepseek.timeoutMs = deepseekSearch.value(
-            "timeout_ms", deepseekFetch.value("timeout_ms", out.deepseek.timeoutMs));
+        out.deepseek.timeoutMs = deepseekSearch.value("timeout_ms", out.deepseek.timeoutMs);
         out.deepseek.count = deepseekSearch.value("count", out.deepseek.count);
-        out.deepseek.maxContentChars = deepseekFetch.value(
-            "max_content_chars", deepseekSearch.value("max_content_chars", out.deepseek.maxContentChars));
+        out.deepseek.maxContentChars = deepseekSearch.value(
+            "max_content_chars", out.deepseek.maxContentChars);
         check(out.deepseek.timeoutMs > 0 && out.deepseek.count >= 1 && out.deepseek.count <= 50 &&
                   out.deepseek.maxContentChars > 0, "DeepSeek limits");
         if (root.contains("logging")) {

@@ -6,7 +6,8 @@
 
 Live2Desktop brings an animated Live2D character to your Windows or Linux desktop. We wanted a companion that could help with the work in front of you. The character works offline. Connect a local or hosted model to chat, then add voice services if you’d like to talk out loud.
 
-- **Built-in tools** include conversation search, DeepSeek web search and page fetch. Screen capture and shell commands are optional.
+- **Built-in tools** include conversation search, DeepSeek web search and page fetch. Screen capture and shell commands are optional. DeepSeek Search is built in by default. If you want to use it, please enter your DeepSeek API key in the settings.
+- Besides the built-in tools, you can set up your own MCP Tools;
 - **Skills** let you teach the agent how you like a task done. Install a skill or write your own in Markdown to translate with a preferred glossary, review a draft or turn notes into a checklist.
 
 Live2Desktop runs on **`libagent`**, a native C++ library we built for multimodal agents. It brings text, images, voice and tools together in one conversation.
@@ -86,7 +87,7 @@ Each feature is optional. You can use different providers for chat, transcriptio
 To install a skill, put its folder under `skills/` beside `settings.json`. For example, a skill named `translator` goes in `skills/translator/SKILL.md`. Restart and type `/translator` followed by your request.
 
 Screen capture and shell commands are off by default. Enable their settings under `agent.tools`.
-- **Web search** uses DeepSeek Search and Fetch. Enable `agent.tools.deepseek_search` and `agent.tools.deepseek_fetch`, then set `api_key` or `api_key_env`.
+- **Web search** uses DeepSeek Search and Fetch. Enable `agent.tools.deepseek_search`, then set `api_key` or `api_key_env`.
 - **MCP tools** can stay in every request through `agent.mcp.pinned_tools`.
 
 - **Screenshots** require image input for the model to see them. On Wayland, select a monitor at startup. X11 requires ImageMagick’s `import`. Windows uses built-in capture.

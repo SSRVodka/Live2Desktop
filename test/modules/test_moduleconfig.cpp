@@ -70,7 +70,6 @@ int main(int argc, char** argv) {
     CHECK(Json::parse(config.llm.extraBody) == extra);
     CHECK(config.enableMcp && config.servers.empty() && config.llm.api_key.empty());
     a["tools"]["deepseek_search"] = {{"enabled", true}, {"api_key", "deepseek-test"}};
-    a["tools"]["deepseek_fetch"] = {{"enabled", true}};
     a["mcp"]["pinned_tools"] = {"calendar_list"};
     auto deepseek = ModuleConfig::parse(j.dump());
     CHECK(deepseek.deepseek.search && deepseek.deepseek.fetch &&
