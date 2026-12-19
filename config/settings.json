@@ -42,11 +42,27 @@
       },
       "shell": {
         "enabled": false
+      },
+      "deepseek_search": {
+        "enabled": false,
+        "endpoint": "https://api.deepseek.com",
+        "api_key": "",
+        "api_key_env": "",
+        "count": 5,
+        "timeout_ms": 30000
+      },
+      "deepseek_fetch": {
+        "enabled": false,
+        "api_key": "",
+        "api_key_env": "",
+        "max_content_chars": 12000,
+        "timeout_ms": 30000
       }
     },
     "mcp": {
       "enabled": false,
-      "servers": {}
+      "servers": {},
+      "pinned_tools": []
     },
     "physical": {
       "speech": {
