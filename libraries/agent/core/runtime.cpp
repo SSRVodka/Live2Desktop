@@ -121,6 +121,7 @@ Runtime::Runtime(Session& s, const ModuleConfig& cfg)
     discoverSkills();
     ready = mcp.start(config);
     builtins();
+    retainPinned();
 }
 Runtime::~Runtime() {
     for (auto& [_, job] : jobs)

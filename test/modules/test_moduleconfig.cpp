@@ -69,6 +69,16 @@ int main(int argc, char** argv) {
     auto config = ModuleConfig::parse(j.dump());
     CHECK(Json::parse(config.llm.extraBody) == extra);
     CHECK(config.enableMcp && config.servers.empty() && config.llm.api_key.empty());
+    a["tools"]["deepseek_search"] = {{"enabled", true}, {"api_key", "deepseek-test"}};
+    a["tools"]["deepseek_fetch"] = {{"enabled", true}};
+    a["mcp"]["pinned_tools"] = {"calendar_list"};
+    auto deepseek = ModuleConfig::parse(j.dump());
+    CHECK(deepseek.deepseek.search && deepseek.deepseek.fetch &&
+          deepseek.deepseek.api_key == "deepseek-test" &&
+          deepseek.pinnedTools == std::vector<std::string>{"calendar_list"});
+    a["tools"]["deepseek_search"]["api_key_env"] = "L2D_TEST_TOKEN";
+    CHECK(rejected());
+    a["tools"]["deepseek_search"].erase("api_key_env");
     qunsetenv("L2D_TEST_TOKEN");
     CHECK(!config.resolveCredentials().empty() && !config.llm && !config.enableMcp);
     qputenv("L2D_TEST_TOKEN", "private-test-key");

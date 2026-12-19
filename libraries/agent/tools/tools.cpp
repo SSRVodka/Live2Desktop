@@ -3,6 +3,7 @@
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <fstream>
+#include <curl/curl.h>
 #include <sstream>
 namespace agent {
 namespace {
@@ -74,6 +75,87 @@ ToolResult mcpResult(const std::string& raw) {
     out.text = parts.dump();
     return out;
 }
+struct DeepSeekTransfer {
+    std::string body;
+    const std::atomic<bool>* stop = nullptr;
+};
+size_t deepSeekWrite(char* data, size_t size, size_t count, void* user) {
+    auto& transfer = *static_cast<DeepSeekTransfer*>(user);
+    transfer.body.append(data, size * count);
+    return size * count;
+}
+int deepSeekProgress(void* user, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {
+    const auto* stop = static_cast<const std::atomic<bool>*>(user);
+    return stop && stop->load() ? 1 : 0;
+}
+ToolResult deepSeekTool(const DeepSeekConfig& config, const std::string& raw,
+                        const std::atomic<bool>& stop, bool fetch) {
+    Json args = Json::parse(raw, nullptr, false);
+    if (!args.is_object())
+        return {"Invalid arguments", {}, true};
+    Json payload;
+    std::string path;
+    if (fetch) {
+        const auto url = args.value("url", "");
+        if (url.empty() || (url.rfind("https://", 0) != 0 && url.rfind("http://", 0) != 0))
+            return {"The URL must use HTTP or HTTPS", {}, true};
+        payload = {{"url", url}};
+        path = "/v1/tools/fetch";
+    } else {
+        const auto query = args.value("query", "");
+        if (query.empty())
+            return {"The search query is required", {}, true};
+        const auto count = std::clamp(args.value("count", config.count), 1, config.count);
+        payload = {{"query", query}, {"count", count}, {"need_content", false}};
+        path = "/v1/tools/search";
+    }
+    auto endpoint = config.endpoint;
+    while (!endpoint.empty() && endpoint.back() == '/')
+        endpoint.pop_back();
+    DeepSeekTransfer transfer{{}, &stop};
+    auto* easy = curl_easy_init();
+    if (!easy)
+        return {"Unable to initialize HTTP", {}, true};
+    auto* headers = curl_slist_append(nullptr, "Content-Type: application/json");
+    headers = curl_slist_append(headers, ("Authorization: Bearer " + config.api_key).c_str());
+    const auto url = endpoint + path;
+    curl_easy_setopt(easy, CURLOPT_URL, url.c_str());
+    curl_easy_setopt(easy, CURLOPT_HTTPHEADER, headers);
+    curl_easy_setopt(easy, CURLOPT_POST, 1L);
+    const auto body = payload.dump();
+    curl_easy_setopt(easy, CURLOPT_POSTFIELDS, body.c_str());
+    curl_easy_setopt(easy, CURLOPT_POSTFIELDSIZE, long(body.size()));
+    curl_easy_setopt(easy, CURLOPT_TIMEOUT_MS, long(config.timeoutMs));
+    curl_easy_setopt(easy, CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(easy, CURLOPT_WRITEFUNCTION, &deepSeekWrite);
+    curl_easy_setopt(easy, CURLOPT_WRITEDATA, &transfer);
+    curl_easy_setopt(easy, CURLOPT_XFERINFOFUNCTION, &deepSeekProgress);
+    curl_easy_setopt(easy, CURLOPT_XFERINFODATA, &stop);
+    curl_easy_setopt(easy, CURLOPT_NOPROGRESS, 0L);
+    const auto code = curl_easy_perform(easy);
+    long status = 0;
+    curl_easy_getinfo(easy, CURLINFO_RESPONSE_CODE, &status);
+    curl_slist_free_all(headers);
+    curl_easy_cleanup(easy);
+    if (code != CURLE_OK)
+        return {stop.load() ? "DeepSeek request cancelled" : curl_easy_strerror(code), {}, true};
+    const auto response = Json::parse(transfer.body, nullptr, false);
+    if (!response.is_object())
+        return {"DeepSeek returned invalid JSON", {}, true};
+    if (status != 200) {
+        const auto message = response.value("error", Json::object()).value("message",
+                                                                             "DeepSeek request failed");
+        return {message, {}, true};
+    }
+    if (fetch) {
+        auto result = response;
+        auto content = result.value("content", "");
+        if (content.size() > size_t(config.maxContentChars))
+            result["content"] = content.substr(0, config.maxContentChars) + "\n[content truncated]";
+        return {result.dump(), {}, false};
+    }
+    return {response.dump(), {}, false};
+}
 } // namespace
 bool Runtime::available(const std::string& name) const {
     if (name == "shell")
@@ -81,6 +163,19 @@ bool Runtime::available(const std::string& name) const {
     if (name == "screenshot")
         return capture && capture->available();
     return true;
+}
+bool Runtime::pinned(const std::string& name) const {
+    return std::find(config.pinnedTools.begin(), config.pinnedTools.end(), name) != config.pinnedTools.end();
+}
+void Runtime::retainPinned() {
+    retained.clear();
+    for (const auto& name : config.pinnedTools) {
+        if (!registry.count(name) || builtIn.count(name)) {
+            ready = false;
+            continue;
+        }
+        retained.push_back(name);
+    }
 }
 void Runtime::builtins() {
     auto add = [&](Tool tool) {
@@ -92,6 +187,16 @@ void Runtime::builtins() {
              "Retrieve previous messages in this conversation",
              R"({"type":"object","properties":{"query":{"type":"string"},"limit":{"type":"integer"},"id":{"type":"integer"}}})",
              {}});
+    if (config.deepseek.search)
+        add({"deepseek_search",
+             "Search the live web using DeepSeek and return concise structured results with source URLs.",
+             R"({"type":"object","required":["query"],"properties":{"query":{"type":"string"},"count":{"type":"integer"}},"additionalProperties":false})",
+             [this](auto& args, auto& stop) { return deepSeekTool(config.deepseek, args, stop, false); }});
+    if (config.deepseek.fetch)
+        add({"deepseek_fetch",
+             "Fetch one web page through DeepSeek and return its Markdown content.",
+             R"({"type":"object","required":["url"],"properties":{"url":{"type":"string"}},"additionalProperties":false})",
+             [this](auto& args, auto& stop) { return deepSeekTool(config.deepseek, args, stop, true); }});
     if (!skills.empty()) {
         add({"activate_skill", "Load instructions from the skill catalog", named, {}});
         add({"skill_resource",
@@ -127,6 +232,7 @@ void Runtime::builtins() {
         builtIn.insert(name);
     for (auto& [name, spec] : mcp.definitions) {
         if (name == "shell" || name == "screenshot" || name == "history_search" ||
+            name == "deepseek_search" || name == "deepseek_fetch" ||
             name.rfind("action:", 0) == 0 || registry.count(name)) {
             ready = false;
             continue;
@@ -137,7 +243,8 @@ void Runtime::builtins() {
 }
 bool Session::addTool(Tool t) {
     if (!t.execute || t.name.empty() || t.name.rfind("action:", 0) == 0 || t.name == "shell" ||
-        t.name == "screenshot" || t.name == "history_search")
+        t.name == "screenshot" || t.name == "history_search" ||
+        t.name == "deepseek_search" || t.name == "deepseek_fetch")
         return false;
     if (!Json::parse(t.schema, nullptr, false).is_object())
         return false;
@@ -147,7 +254,7 @@ bool Session::addTool(Tool t) {
 std::vector<std::string> Runtime::catalog() const {
     std::vector<std::string> names;
     for (const auto& [name, tool] : registry)
-        if (!builtIn.count(name) && available(name))
+        if (!builtIn.count(name) && !pinned(name) && available(name))
             names.push_back(name);
     return names;
 }
@@ -420,11 +527,16 @@ void Runtime::complete(Job& j, Status status, ToolResult result) {
         return;
     }
 
-    if (status == Status::Completed && !builtIn.count(name)) {
+    if (status == Status::Completed && !builtIn.count(name) && !pinned(name)) {
         retained.erase(std::remove(retained.begin(), retained.end(), name), retained.end());
         retained.push_back(name);
-        if (retained.size() > 16)
-            retained.pop_front();
+        while (retained.size() > 16) {
+            auto it = std::find_if(retained.begin(), retained.end(),
+                                   [&](const auto& candidate) { return !pinned(candidate); });
+            if (it == retained.end())
+                break;
+            retained.erase(it);
+        }
     }
     const auto kind = result.failed ? Kind::ToolFailed : Kind::ToolCompleted;
     if (!j.batch) {

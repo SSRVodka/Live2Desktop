@@ -4,7 +4,6 @@
 #include <map>
 #include <string>
 #include <vector>
-
 struct Endpoint {
     std::string endpoint, model, api_key_env, api_key;
     int timeoutMs = 30000;
@@ -18,6 +17,12 @@ struct SpeechConfig : Endpoint {
     std::string mode, voice, language;
     bool automatic = false;
 };
+struct DeepSeekConfig {
+    bool search = false, fetch = false;
+    std::string endpoint = "https://api.deepseek.com";
+    std::string api_key_env, api_key;
+    int timeoutMs = 30000, count = 5, maxContentChars = 12000;
+};
 struct ServerConfig {
     std::string command, url, transport = "stdio", auth_token_env;
     std::vector<std::string> args;
@@ -28,8 +33,10 @@ struct ModuleConfig {
     agent::EventLevel eventLevel = agent::EventLevel::Info;
     LLMConfig llm;
     SpeechConfig stt, tts;
+    DeepSeekConfig deepseek;
     bool enableMcp = false;
     bool autoSpeak = true, search = true, screenshot = false, shell = false;
+    std::vector<std::string> pinnedTools;
     int maxTokens = 32768, reserve = 4096, keepTurns = 4;
     double threshold = 0.8, target = 0.4;
     std::filesystem::path dataDirectory; // Empty keeps conversation history in memory only.

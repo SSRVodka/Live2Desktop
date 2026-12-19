@@ -84,6 +84,8 @@ class Runtime {
     unsigned rounds = 0;
     void discoverSkills();
     void builtins();
+    bool pinned(const std::string&) const;
+    void retainPinned();
     std::string activate(const std::string&);
     std::string definitions() const;
     std::string prompt() const;

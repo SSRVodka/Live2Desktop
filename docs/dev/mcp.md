@@ -1,16 +1,35 @@
-# MCP transports
+# MCP and resident tools
 
-The mcp.servers map accepts one transport per server.
+The tools section controls resident libagent functions.
 
-Example fields
+- discover_tools is always available when discoverable tools exist.
+- history_search, shell and screenshot each have an enabled setting.
+- deepseek_search and deepseek_fetch each have an enabled setting.
+- mcp.pinned_tools controls permanent MCP tool exposure.
 
-- streamable_http uses url and may use auth_token_env.
-- stdio uses command and may use args and env.
-- sse remains available for legacy HTTP plus SSE servers.
-- exclude_tools removes selected tools from registration.
+A local DeepSeek configuration can use an api_key directly:
 
-Streamable HTTP sends one JSON-RPC message per POST and accepts either a JSON response or an SSE response. A server may omit Mcp-Session-Id for stateless operation. When a server returns that header, the client sends it on later requests.
+    "tools": {
+      "deepseek_search": {
+        "enabled": true,
+        "api_key": "your-deepseek-key",
+        "count": 5
+      },
+      "deepseek_fetch": {
+        "enabled": true
+      }
+    }
 
-The URL is the complete MCP endpoint. Plain HTTP is accepted for localhost, 127.0.0.1 and [::1]. HTTPS is required for other hosts. Bearer credentials are read from auth_token_env.
+Shared deployments can use api_key_env instead. Do not set api_key and api_key_env in the same DeepSeek tool configuration. The endpoint defaults to https://api.deepseek.com.
 
-Stdio remains the default for command-based entries.
+The DeepSeek search tool sends queries to the Search API with page content disabled. Use deepseek_fetch for a selected URL. Fetched content is bounded before it is returned to the model.
+
+MCP pinning belongs under the mcp section:
+
+    "mcp": {
+      "enabled": true,
+      "pinned_tools": ["calendar_list"],
+      "servers": {}
+    }
+
+Pinned MCP tools keep their full schemas in model requests and survive /clear. Unpinned MCP tools remain available through discover_tools and dynamic retention.
