@@ -187,9 +187,12 @@ std::vector<std::string> Runtime::commandSuggestions(const std::string& input) c
             add("/skill " + name);
     } else if (command == "call") {
         const auto end = prefix.find_first_of(" \r\n\t");
+        if (end != prefix.npos)
+            return result;
         const auto toolPrefix = prefix.substr(0, end);
         for (const auto& [name, _] : registry)
-            if (available(name) && (toolPrefix.empty() || name.rfind(toolPrefix, 0) == 0))
+            if (available(name) && name != toolPrefix &&
+                (toolPrefix.empty() || name.rfind(toolPrefix, 0) == 0))
                 result.push_back("/call " + name + " ");
     }
     return result;

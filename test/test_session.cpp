@@ -57,6 +57,8 @@ int main() {
     Session session(io, io);
     for (auto name : {"foo", "bar"})
         CHECK(session.addTool({name, "", "{}", [](auto&, auto&) { return ToolResult{"ok"}; }}));
+    CHECK(session.commandSuggestions("/call fo").size() == 1);
+    CHECK(session.commandSuggestions("/call foo").empty());
     const auto& state = session.state();
     session.toggleRecording(Input::Hotkey);
     session.toggleRecording(Input::Dialog);
