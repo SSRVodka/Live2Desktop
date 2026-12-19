@@ -19,7 +19,7 @@ struct SpeechConfig : Endpoint {
     bool automatic = false;
 };
 struct ServerConfig {
-    std::string command;
+    std::string command, url, transport = "stdio", auth_token_env;
     std::vector<std::string> args;
     std::map<std::string, std::string> env;
     std::vector<std::string> exclude_tools;

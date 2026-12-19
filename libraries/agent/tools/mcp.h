@@ -2,11 +2,11 @@
 #include "agent/config.h"
 #include <memory>
 namespace mcp {
-class stdio_client;
+class client;
 }
 namespace agent {
 class McpRuntime {
-    std::map<std::string, std::shared_ptr<mcp::stdio_client>> clients;
+    std::map<std::string, std::shared_ptr<mcp::client>> clients;
 
   public:
     std::map<std::string, std::pair<std::string, std::string>> definitions;

@@ -144,7 +144,21 @@ ModuleConfig ModuleConfig::parse(const std::string& text, std::filesystem::path 
                     if (!server.value("enabled", true))
                         continue;
                     auto& s = out.servers[name];
-                    s.command = required(server, "command");
+                    s.command = server.value("command", "");
+                    s.url = server.value("url", "");
+                    s.transport = server.value("transport", s.url.empty() ? "stdio" : "streamable_http");
+                    s.auth_token_env = server.value("auth_token_env", "");
+                    check((s.command.empty()) != (s.url.empty()), "command or url");
+                    check((s.transport == "stdio" && !s.command.empty()) ||
+                              ((s.transport == "streamable_http" || s.transport == "sse") && !s.url.empty()),
+                          "transport");
+                    if (!s.url.empty()) {
+                        const bool https = s.url.rfind("https://", 0) == 0;
+                        const bool loopback = s.url.rfind("http://localhost", 0) == 0 ||
+                                              s.url.rfind("http://127.0.0.1", 0) == 0 ||
+                                              s.url.rfind("http://[::1]", 0) == 0;
+                        check((https || loopback) && s.url.find("://") != std::string::npos, "mcp url");
+                    }
                     s.args = server.value("args", s.args);
                     s.env = server.value("env", s.env);
                     s.exclude_tools = server.value("exclude_tools", s.exclude_tools);
